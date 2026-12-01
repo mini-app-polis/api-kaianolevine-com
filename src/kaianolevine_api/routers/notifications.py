@@ -70,7 +70,14 @@ from ..schemas import (
     api_error,
     success_envelope,
 )
-from ..services import ci_signals, discord, discord_outbox, run_signals, signals
+from ..services import (
+    ci_signals,
+    discord,
+    discord_outbox,
+    pipeline_metrics,
+    run_signals,
+    signals,
+)
 from ..services.webhook_signature import verify_sha256_signature
 
 router = APIRouter()
@@ -431,6 +438,7 @@ async def github_webhook(
 
     if event == "workflow_run":
         await _observe_ci(payload, session=session, settings=settings)
+        await pipeline_metrics.observe(payload, session=session, settings=settings)
 
     if event not in settings.GITHUB_NOTIFY_EVENTS:
         # The outer gate, so an org webhook subscribed to more than this
