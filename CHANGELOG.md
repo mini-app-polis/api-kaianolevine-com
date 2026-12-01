@@ -1,3 +1,10 @@
+## [2.102.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.102.0...v2.102.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pipeline:** verify the production guard, describe delivery fields, exempt PipelineRun from API-006 ([bd289d7](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bd289d7ea12070a218916b0110d82d10990150e4))
+
 # [2.102.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.101.1...v2.102.0) (2026-12-01)
 
 
