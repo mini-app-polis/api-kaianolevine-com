@@ -1789,8 +1789,8 @@ class PipelineStageSummary(BaseModel):
 class PipelineRepoDelivery(BaseModel):
     """One repository's delivery figures from its runs on main in the window."""
 
-    org: str
-    name: str
+    org: str = Field(..., description="GitHub organization that owns the repository.")
+    name: str = Field(..., description="Repository name, without the organization.")
     runs: int = Field(..., ge=0, description="Runs on main.")
     deployments: int = Field(..., ge=0, description="Runs on main that deployed.")
     verified_releases: int = Field(
@@ -1825,16 +1825,26 @@ class PipelineRepoDelivery(BaseModel):
     last_run_at: dt.datetime | None = Field(
         None, description="The newest run, any branch."
     )
-    last_run_url: str | None = None
-    stages: list[PipelineStageSummary] = Field(default_factory=list)
+    last_run_url: str | None = Field(
+        None, description="GitHub Actions page of the newest run, any branch."
+    )
+    stages: list[PipelineStageSummary] = Field(
+        default_factory=list,
+        description="Each pipeline stage's figures over the window's runs, every branch.",
+    )
 
 
 class PipelineDelivery(BaseModel):
     """Delivery figures for every public repository on the canonical pipeline."""
 
     window_days: int = Field(..., ge=1, description="The window the figures cover.")
-    generated_at: dt.datetime
-    repositories: list[PipelineRepoDelivery] = Field(default_factory=list)
+    generated_at: dt.datetime = Field(
+        ..., description="When the figures were computed (UTC)."
+    )
+    repositories: list[PipelineRepoDelivery] = Field(
+        default_factory=list,
+        description="One entry per public repository with runs in the window, by org/name.",
+    )
 
 
 # ── Standards catalog schemas ─────────────────────────────────────────────────
