@@ -205,6 +205,7 @@ async def test_outside_production_nothing_is_recorded(
     await _post(client, _run(1, "success", at=at))
 
     assert await _rows(db_session) == []
+    published.assert_not_awaited()
 
 
 @respx.mock

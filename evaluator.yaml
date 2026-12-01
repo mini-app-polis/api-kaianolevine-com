@@ -51,3 +51,8 @@ exemptions:
     reason: "The WCS wiki's build state, written by the curator cog: linker statements and references, facets, prose and its revisions, the materialized pages, their revisions and embeddings, and thin-entity notes. The wiki is one public site built from the shared knowledge graph; no user owns a page."
     paths: [src/kaianolevine_api/models.py]
     models: [WcsWikiStateMeta, WcsWikiStatement, WcsWikiReference, WcsWikiFacet, WcsWikiProse, WcsWikiProseRevision, WcsWikiPageRow, WcsWikiPageEmbedding, WcsWikiPageRevisionRow, WcsWikiThinRow]
+
+  - rule: API-006
+    reason: "Fleet operational data, not anyone's content: one row per attempt of a CI workflow run on the canonical pipeline in the mini-app-polis repositories, recorded from the org's GitHub webhook to compute delivery metrics. The fleet writes and reads these for itself; no user owns a row, and the delivery route serves public repositories' figures only."
+    paths: [src/kaianolevine_api/models.py]
+    models: [PipelineRun]
