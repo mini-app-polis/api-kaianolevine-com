@@ -40,6 +40,7 @@ from .routers import (
     library_unidentified,
     live_plays,
     notifications,
+    pipeline,
     resume,
     secrets,
     sets,
@@ -351,6 +352,7 @@ def _build_app() -> FastAPI:
     app.include_router(secrets.router, prefix="/v1", tags=["secrets"])
     app.include_router(flags.router, prefix="/v1", tags=["flags"])
     app.include_router(github_status.router, prefix="/v1", tags=["github"])
+    app.include_router(pipeline.router, prefix="/v1", tags=["pipeline"])
     app.include_router(identity_debug.router, prefix="/v1", tags=["identity"])
     app.include_router(standards.router, prefix="/v1", tags=["standards"])
     app.include_router(stats.router, prefix="/v1", tags=["stats"])

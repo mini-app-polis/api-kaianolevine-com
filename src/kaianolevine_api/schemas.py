@@ -1769,6 +1769,74 @@ class GithubStatus(BaseModel):
     totals: GithubTotals = Field(..., description="Fleet-wide headline numbers.")
 
 
+# ── Pipeline delivery schemas ─────────────────────────────────────────────────
+
+
+class PipelineStageSummary(BaseModel):
+    """One pipeline stage of a repository's runs in the window, every branch."""
+
+    stage: str = Field(
+        ..., description="The stage, as services.pipeline_metrics names it."
+    )
+    runs: int = Field(..., ge=0, description="Runs in which the stage ran.")
+    failures: int = Field(..., ge=0, description="Of those, the ones it did not pass.")
+    median_duration_secs: int | None = Field(
+        None, ge=0, description="Median time the stage took, in seconds."
+    )
+    last_conclusion: str = Field(..., description="Its conclusion in the newest run.")
+
+
+class PipelineRepoDelivery(BaseModel):
+    """One repository's delivery figures from its runs on main in the window."""
+
+    org: str
+    name: str
+    runs: int = Field(..., ge=0, description="Runs on main.")
+    deployments: int = Field(..., ge=0, description="Runs on main that deployed.")
+    verified_releases: int = Field(
+        ..., ge=0, description="Runs on main whose verify stage passed."
+    )
+    deployments_per_week: float = Field(
+        ..., ge=0, description="Deployment frequency: verified releases per week."
+    )
+    lead_time_secs: int | None = Field(
+        None,
+        ge=0,
+        description="Lead time for changes: median time from commit to verified release.",
+    )
+    change_failure_rate: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="Deployments that did not verify, over deployments. Null with none.",
+    )
+    time_to_restore_secs: int | None = Field(
+        None,
+        ge=0,
+        description="Median time from a failed run on main to the next verified release.",
+    )
+    restores: int = Field(..., ge=0, description="Restores the median is taken over.")
+    failing_streak: int = Field(
+        ..., ge=0, description="Failing runs on main since the last passing one."
+    )
+    failing_since: dt.datetime | None = Field(
+        None, description="When main started failing, while it has not been restored."
+    )
+    last_run_at: dt.datetime | None = Field(
+        None, description="The newest run, any branch."
+    )
+    last_run_url: str | None = None
+    stages: list[PipelineStageSummary] = Field(default_factory=list)
+
+
+class PipelineDelivery(BaseModel):
+    """Delivery figures for every public repository on the canonical pipeline."""
+
+    window_days: int = Field(..., ge=1, description="The window the figures cover.")
+    generated_at: dt.datetime
+    repositories: list[PipelineRepoDelivery] = Field(default_factory=list)
+
+
 # ── Standards catalog schemas ─────────────────────────────────────────────────
 
 

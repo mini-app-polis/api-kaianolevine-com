@@ -39,6 +39,7 @@ Route groups:
 - `/v1/secrets/key-use` — when a machine last proved itself with its previous key, from the audit trail's key slot; rotator-cog retires a previous key once that is a day old
 - `/v1/standards/catalog`, `/v1/standards/versions` — published standards catalog
 - `/v1/github/status` — public repository status board
+- `/v1/pipeline/delivery?days=30` — per public repository on the canonical pipeline: deployment frequency, lead time for changes, change failure rate and time to restore, and each stage's runs, failures and median duration (see Pipeline metrics)
 - `/v1/identity/whoami` — what verify and resolve saw for the caller
 - `/v1/flags`, `/v1/flags/{name}` — feature flags
 - `/v1/stats/overview`, `/v1/stats/by-year`, `/v1/stats/top-artists`, `/v1/stats/top-tracks` — aggregate stats
@@ -406,6 +407,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `POST /v1/contact` | Contact form. CORS + Turnstile gated rather than credential gated. |
 | `GET /v1/resume` | Public resume proxy. |
 | `GET /v1/github/status` | Public repo status board; same response for every caller, only what the committed config permits. |
+| `GET /v1/pipeline/delivery` | Pipeline Health's delivery figures; public repositories' CI only, which GitHub already shows anyone. |
 | `GET /v1/standards/catalog`, `/v1/standards/versions` | Standards rule text, already public; reads stay off the credential path every evaluation depends on. |
 | `GET /v1/spotify/authorize`, `/v1/spotify/callback` | Browser re-auth flow; the callback refuses any Spotify account but `SPOTIFY_OWNER_USER_ID`. |
 | `POST /v1/webhooks/github` | GitHub org webhook. Gated by `X-Hub-Signature-256` over the raw body — the only credential GitHub can present — not by a bearer token. Signed with `GITHUB_WEBHOOK_SECRET`, or `GITHUB_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. |
@@ -429,6 +431,34 @@ Three-layer observability, aligned with the ecosystem standard:
   JSON format and emoji-prefixed lifecycle lines across the ecosystem.
 - **Healthchecks.io** — external uptime probes hit `/health` (public
   liveness endpoint, no auth, no DB access).
+
+### Pipeline metrics
+
+`services/pipeline_metrics.py` records every completed run of the canonical
+pipeline from the org webhook's `workflow_run` deliveries, one row per attempt
+in `pipeline_runs` (migration 117). A run is on the pipeline when it calls
+`pipeline.yml`, or a `stages-*.yml` directly, from the org's `.github`
+repository. Its jobs are read back from GitHub with `GITHUB_ACTIONS_TOKEN` as
+the pipeline's stages, each with its conclusion and duration; each test type
+is a job, so each is a stage. Nothing in the pipeline's workflows reports
+anything. Production only.
+
+From each repository's runs on `main`, `GET /v1/pipeline/delivery` computes,
+over its window:
+
+| Figure | How |
+|--------|-----|
+| Deployment frequency | verified releases per week: runs whose `verify` stage passed (`deploy` runs on `main` only when `release` published) |
+| Lead time for changes | per verified release, the median time from each commit it shipped (GitHub's compare against the last verified release) to `verify` passing; the median over the window |
+| Change failure rate | runs that deployed (any `deploy` job ran) and did not verify, over runs that deployed |
+| Time to restore | from the first failing run on `main` after a verified release to the next verified release; the median |
+
+Each recorded run publishes to CloudWatch, namespace `MiniAppPolis/Pipeline`,
+with the API's producer key: `StageDuration` and `StageFailed` per stage
+(dimension `Stage` only), and, on `main`, `MainFailingStreak`, the longest
+current failing streak on `main` across the fleet, private repositories
+included. infra draws them on the services dashboard and alarms on the
+streak; dev failures publish no streak.
 
 ### Notifications
 
