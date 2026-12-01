@@ -1,3 +1,10 @@
+# [2.102.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.101.1...v2.102.0) (2026-12-01)
+
+
+### Features
+
+* **pipeline:** record canonical pipeline runs and serve delivery metrics ([a3e69df](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a3e69df6e0b1275f26075755f7ab95ea108a98d0))
+
 ## [2.101.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.101.0...v2.101.1) (2026-12-01)
 
 
