@@ -407,12 +407,10 @@ async def health() -> dict:
 async def version() -> dict:
     """Return the deployed package version and commit. Intentionally public.
 
-    ``commit`` is what lets the post-deploy smoke test prove it is talking to
-    the deploy it was triggered by rather than the one being replaced: dev
-    deploys never bump ``version`` (semantic-release only runs on main), so
-    the version alone cannot tell two dev deploys apart. Railway sets
-    RAILWAY_GIT_COMMIT_SHA for deploys built from GitHub; it is null for
-    anything else (local runs, ``railway up``).
+    ``version`` is what the pipeline's verify stage reads. ``commit`` is
+    RAILWAY_GIT_COMMIT_SHA, which Railway sets only for deploys it builds
+    from GitHub; the service runs the pipeline's image, so it is null there,
+    as it is for local runs.
     """
     return {
         "version": app.version,

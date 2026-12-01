@@ -148,8 +148,29 @@ Hooks run on every `git commit`: ruff lint, ruff format, gitleaks. If a hook fai
 
 ## CI/CD
 
-Every push and pull request to `main` or `dev` runs CI (security scan, lint, type check, tests).
-Railway auto-deploys on push to `main`.
+`.github/workflows/ci.yml` calls the fleet's canonical pipeline
+(mini-app-polis/.github, `pipeline.yml`, README "The canonical pipeline")
+with the `api-service` profile. Every push and pull request runs lint and
+type check, unit tests, the integration suite against a pgvector Postgres
+service container, and the security scan, then builds the image from the
+root Dockerfile. A push to `dev` deploys that image to development; a merge
+of the promotion pull request into `main` releases it with semantic-release
+and deploys the release to production, behind the `production` GitHub
+Environment. Each deploy pushes the image to
+`ghcr.io/mini-app-polis/api-kaianolevine-com`, moves the environment's tag
+(`:development` or `:production`) to it, asks Railway for a deployment of
+the service that pulls that tag, and is verified at `/health` and
+`/version`. Railway never builds or deploys from a branch; the pipeline is
+the only thing that changes what runs.
+
+After the pipeline, `ci.yml` smoke-tests the live API (a scoped route
+without a key must answer 401 with the error envelope), and on `dev` asks
+every contract consumer to run its suite against the new development API.
+
+To roll back production, re-run the deploy of the previous release's run
+(mini-app-polis/.github README, "Rolling back a bad deploy"), then release a
+fix.
+
 Feature flags control activation without deployment.
 Flags are managed via `PATCH /v1/flags/{name}`.
 
@@ -290,13 +311,14 @@ library and out of it, case by case, is deejay-cog's
 
 ## Deployment Target
 
-Designed for Railway. The image is the root Dockerfile, whose CMD applies
-migrations and starts uvicorn. The service's settings — builder,
-healthcheck, restart policy, limits, and the variables it reads — are
-declared in `.railway/railway.ts` and applied to production by CI, as infra
-applies Terraform: the `dev` → `main` pull request is planned and, once
-merged, applied — removals only with the `allow-destroy` label. Development
-keeps its dashboard settings (`.railway/README.md`).
+Designed for Railway. The image is the root Dockerfile, built by the
+pipeline, whose CMD applies migrations and starts uvicorn. The service's
+settings — its image source, healthcheck, restart policy, limits, and the
+variables it reads — are declared in `.railway/railway.ts` and applied to
+production by CI, as infra applies Terraform: the `dev` → `main` pull
+request is planned and, once merged, applied — removals only with the
+`allow-destroy` label. Development keeps its dashboard settings, with the
+`:development` image tag as its source (`.railway/README.md`).
 
 ### Sleeping when idle
 

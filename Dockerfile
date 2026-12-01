@@ -1,4 +1,5 @@
-# The API's image. Railway builds it from here (.railway/railway.ts selects it), so
+# The API's image. The canonical pipeline's build stage builds it from here,
+# and Railway runs the tag its deploy stage moves (.railway/railway.ts), so
 # the base image, interpreter patch and system packages are recorded in the
 # repo instead of inferred by the builder at build time (CD-021).
 #
