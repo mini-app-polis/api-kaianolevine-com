@@ -39,7 +39,11 @@ jobs:
       # suite: pyproject's testpaths lists tests/integration too, for a local
       # `uv run pytest` of everything, and pytest's --ignore does not drop a
       # path it was asked to collect.
-      unit-pytest-args: "tests/unit --cov=src --cov-report=term-missing"
+      unit-pytest-args: "tests/unit --cov=src --cov-report=term-missing --cov-fail-under=0"
+      # pyproject's coverage floor is for the whole suite, which the
+      # integration stage runs (its tests/integration plus tests/unit here),
+      # so the floor gates there; unit tests alone cover about half of src/.
+      integration-pytest-args: "tests/unit --cov=src --cov-report=term-missing"
       # Real Postgres, never SQLite (TEST-015): the integration suite builds
       # its schema from migrations/ with the deploy's own runner, and
       # migration 017 creates the `vector` extension, so pgvector's image.
