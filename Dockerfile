@@ -39,6 +39,12 @@ COPY scripts ./scripts
 COPY migrations ./migrations
 RUN uv sync --locked --no-dev
 
+# The commit the image is built from, which the pipeline's build stage passes
+# as a build argument and GET /version reports. Empty outside a pipeline
+# build. After the layers above, so a new commit reuses them.
+ARG SOURCE_COMMIT=""
+ENV SOURCE_COMMIT=${SOURCE_COMMIT}
+
 # CD-023: the final stage runs unprivileged. Writes nothing to disk outside /tmp.
 RUN useradd --system --uid 10001 --no-create-home --home-dir /app kaianolevine-api
 USER kaianolevine-api

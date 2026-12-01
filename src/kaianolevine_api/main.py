@@ -408,13 +408,12 @@ async def version() -> dict:
     """Return the deployed package version and commit. Intentionally public.
 
     ``version`` is what the pipeline's verify stage reads. ``commit`` is
-    RAILWAY_GIT_COMMIT_SHA, which Railway sets only for deploys it builds
-    from GitHub; the service runs the pipeline's image, so it is null there,
-    as it is for local runs.
+    SOURCE_COMMIT, the commit the pipeline built the image from; it is null
+    for an image built outside the pipeline and for local runs.
     """
     return {
         "version": app.version,
-        "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA"),
+        "commit": os.environ.get("SOURCE_COMMIT") or None,
     }
 
 
