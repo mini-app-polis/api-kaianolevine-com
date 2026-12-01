@@ -19,14 +19,16 @@ async def test_version_endpoint_returns_package_version(client) -> None:
     assert "." in data["version"]
 
 
-async def test_version_endpoint_reports_railway_commit(client, monkeypatch) -> None:
-    monkeypatch.setenv("RAILWAY_GIT_COMMIT_SHA", "abc123")
+async def test_version_endpoint_reports_the_image_commit(client, monkeypatch) -> None:
+    monkeypatch.setenv("SOURCE_COMMIT", "abc123")
     resp = await client.get("/version")
     assert resp.json()["commit"] == "abc123"
 
 
-async def test_version_endpoint_commit_is_null_off_railway(client, monkeypatch) -> None:
-    monkeypatch.delenv("RAILWAY_GIT_COMMIT_SHA", raising=False)
+async def test_version_endpoint_commit_is_null_outside_a_pipeline_build(
+    client, monkeypatch
+) -> None:
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
     resp = await client.get("/version")
     assert resp.json()["commit"] is None
 
