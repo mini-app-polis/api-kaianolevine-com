@@ -1,3 +1,17 @@
+# [2.103.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.102.1...v2.103.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ci:** enforce the coverage floor on the whole suite in the integration stage, not on unit tests alone ([1eec898](https://github.com/mini-app-polis/api-kaianolevine-com/commit/1eec8987204952b763887ddc64a6ffbce47b7bfd))
+
+
+### Features
+
+* **ci:** call the canonical pipeline and deploy the image it builds to Railway ([02ca09b](https://github.com/mini-app-polis/api-kaianolevine-com/commit/02ca09b9355931ae38a97bdba8b08aada955e2f8))
+* **ci:** call the canonical pipeline and deploy the image it builds to Railway ([2ec78d7](https://github.com/mini-app-polis/api-kaianolevine-com/commit/2ec78d7fde963e62d23bde7f51804a4cd2cb5213))
+* **version:** report the commit the pipeline built the image from as SOURCE_COMMIT ([bb66e3c](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bb66e3cd028188173f8c478cd4a0c914d1ec5662))
+
 ## [2.102.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.102.0...v2.102.1) (2026-12-01)
 
 
