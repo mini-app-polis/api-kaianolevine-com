@@ -1,3 +1,10 @@
+# [2.104.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.103.0...v2.104.0) (2026-12-02)
+
+
+### Features
+
+* **railway:** run the service with no source, deployed by the pipeline uploading the commit it tested ([003015c](https://github.com/mini-app-polis/api-kaianolevine-com/commit/003015c2e225a2ee79aad21be1a970f1dd5bd75f))
+
 # [2.103.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.102.1...v2.103.0) (2026-12-02)
 
 
