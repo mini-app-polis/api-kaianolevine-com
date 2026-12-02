@@ -1,112 +1,145 @@
 name: CI
 
+# The canonical pipeline, from mini-app-polis/.github at its current major
+# (that repository's README, "The canonical pipeline"), with this
+# repository's inputs: api-service, an image deployed to the Railway
+# service api-kaianolevine-com. Every stage is a job of this one run, so the
+# run's graph shows every stage of a commit with its result: lint, unit,
+# integration and security, build, then on dev a deploy to development and
+# on main the release and its deploy to production, each verified.
+#
+# Two jobs follow the pipeline, at its post-deploy extension point: a smoke
+# test of the API that is now live, and on dev the request to every contract
+# consumer to run its suite against it.
 on:
   push:
     branches: [main, dev]
   pull_request:
-    branches: [main, dev]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # Delegates to the fleet's shared security workflow: gitleaks over
-  # full history, pip-audit against the resolved dependency set, semgrep,
-  # and a CycloneDX SBOM retained as a build artifact. The steps live in
-  # mini-app-polis/.github so the pinned tool versions and the gating
-  # decisions are in one place; see that repo's README for the inputs.
-  security:
-    uses: mini-app-polis/.github/.github/workflows/security.yml@v3
-    with:
-      language: python
-      package-manager: uv
-
-  test:
-    runs-on: ubuntu-latest
-    # Real Postgres, never SQLite (TEST-015): the integration suite builds
-    # its schema from migrations/ with the deploy's own runner. The tests
-    # refuse any database that is not local and named *_test (TEST-009).
-    # pgvector's image, not plain postgres: migration 017 creates the
-    # `vector` extension (001's pgcrypto ships with both).
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: kaianolevine_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kaianolevine_test
-      ENVIRONMENT: test
-      KAIANO_API_OWNER_ID: dev-owner
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Set up Python
-        run: uv python install 3.14
-
-      # CD-020. `uv sync` without --locked silently re-resolves when the
-      # lockfile and pyproject.toml disagree, so a stale lock passes CI and
-      # then fails the deploy, where `uv sync --locked` refuses the drift.
-      # Checked here because this is where the failure is cheap to fix.
-      - name: Verify the lockfile matches pyproject
-        run: uv lock --check
-
-      - name: Install dependencies
-        run: uv sync --all-extras
-
-      - name: Lint
-        run: uv run ruff check src/ tests/
-
-      # TEST-012. This repo holds the database, every cog's auth and the
-      # dispatchers, and had never been typechecked.
-      - name: Type check
-        run: uv run mypy src/
-
-      # One process, not pytest -n auto: the route ledger (TEST-018) sees
-      # only one worker's requests under pytest-xdist and checks nothing.
-      - name: Test
-        run: uv run pytest --cov=src --cov-report=term-missing
-
-      # facts.json holds the figures this repo owns (declared machine
-      # principals); `facts check` fails when it no longer matches facts.yaml.
-      - name: Facts are current
-        run: uvx --from miniapppolis-common-utils facts check
-
-  release:
-    needs: [test, security]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+  # The pipeline's stages ask for these, and GitHub checks a reusable
+  # workflow's permissions before any job's `if`; each stage is granted
+  # only its own.
+  pipeline:
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    # VER-006: semantic-release and its plugins from the fleet's shared lockfile.
-    uses: mini-app-polis/.github/.github/workflows/release.yml@v3
+      id-token: write
+      packages: write
+      statuses: write
+    uses: mini-app-polis/.github/.github/workflows/pipeline.yml@v3
+    with:
+      profile: api-service
+      python-version: "3.14"
+      # tests/unit named outright, so the unit stage collects only the unit
+      # suite: pyproject's testpaths lists tests/integration too, for a local
+      # `uv run pytest` of everything, and pytest's --ignore does not drop a
+      # path it was asked to collect.
+      unit-pytest-args: "tests/unit --cov=src --cov-report=term-missing --cov-fail-under=0"
+      # pyproject's coverage floor is for the whole suite, which the
+      # integration stage runs (its tests/integration plus tests/unit here),
+      # so the floor gates there; unit tests alone cover about half of src/.
+      integration-pytest-args: "tests/unit --cov=src --cov-report=term-missing"
+      # Real Postgres, never SQLite (TEST-015): the integration suite builds
+      # its schema from migrations/ with the deploy's own runner, and
+      # migration 017 creates the `vector` extension, so pgvector's image.
+      # The suite also fails on any route no test calls (TEST-018), which
+      # the stage's single pytest process checks.
+      postgres-image: pgvector/pgvector:pg16
+      postgres-database: kaianolevine_test
+      railway-service: api-kaianolevine-com
+      url: https://api.kaianolevine.com
+      url-development: https://dev-api.kaianolevine.com
+    # The promote App's credentials for the release, the evaluation key, the
+    # errors channel's webhook and the two Railway project tokens
+    # (RAILWAY_TOKEN for production, RAILWAY_TOKEN_DEVELOPMENT for
+    # development), which the pipeline passes to its stages.
+    secrets: inherit
 
-  # Conformance is graded on every push to main once CI passes, before the
-  # release (CD-031), so a promotion that cuts no release (docs or chore
-  # commits only) is graded too. Nothing waits for the answer: the job
-  # reports whether the request landed, never what was found.
-  evaluate:
-    needs: [test, security]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    uses: mini-app-polis/.github/.github/workflows/evaluate.yml@v3
-    secrets:
-      api-key: ${{ secrets.CI_VALIDATOR_API_KEY }}
+  # The pipeline's verify stage reads /health and /version. This asks a
+  # scoped route without a key, which must refuse with the error envelope:
+  # a 500 there means the app is up but broken. Authentication runs before
+  # the handler, so it touches no data.
+  smoke:
+    needs: pipeline
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      API: ${{ github.ref == 'refs/heads/main' && 'https://api.kaianolevine.com' || 'https://dev-api.kaianolevine.com' }}
+    steps:
+      - name: Smoke-test the live API
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          # Development sleeps when idle and may answer 502 while it boots,
+          # so a 5xx or no answer is asked again for up to two minutes.
+          deadline=$(( $(date +%s) + 120 ))
+          while :; do
+            code=$(curl -sS --max-time 30 -o body.json -w '%{http_code}' "$API/v1/wcs/wiki/export") || true
+            case "$code" in 5??|000) ;; *) break ;; esac
+            [ "$(date +%s)" -lt "$deadline" ] || break
+            sleep 10
+          done
+          [ "$code" = 401 ] || fail "$API/v1/wcs/wiki/export without a key answered $code, not 401."
+          jq -e '.error.code | type == "string"' body.json >/dev/null \
+            || fail "$API/v1/wcs/wiki/export answered 401 without the error envelope."
+          echo "API OK at $API"
+
+  # Once development runs this commit, every consumer that keeps a live
+  # contract suite is asked to run it against the new API (TEST-016,
+  # ecosystem-standards ADR-0012):
+  #   common-python-utils — the cogs call this API through that library's
+  #     client, so their suite lives there, next to the catalog it checks;
+  #   website-astro-wcs, website-astro-software, website-astro-wcsmn — the
+  #     sites call it from the browser, not through that client, so each
+  #     keeps its own read-only suite;
+  #   ecosystem-standards — its release job publishes the standards catalog
+  #     here, so it keeps a read-only suite for that one call;
+  #   infra — its suite checks the one call its apply makes here.
+  # Production gets only the smoke test: the contract suites write data and
+  # never run there. A repeated ask (a re-run) is harmless.
+  #
+  # A repository_dispatch needs a token with Contents: write on each
+  # consumer, which GITHUB_TOKEN never has, so it is the promote App's (the
+  # same org secrets as promote and automerge).
+  contract:
+    needs: [pipeline, smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Mint an App token for the contract consumers
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.PROMOTE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+          owner: mini-app-polis
+          repositories: |
+            common-python-utils
+            website-astro-wcs
+            website-astro-software
+            website-astro-wcsmn
+            ecosystem-standards
+            infra
+          permission-contents: write
+
+      - name: Run the contract suites against the new API
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for repo in common-python-utils website-astro-wcs website-astro-software website-astro-wcsmn ecosystem-standards infra; do
+            gh api "repos/mini-app-polis/$repo/dispatches" \
+              -f event_type=dev-api-deployed \
+              -f "client_payload[api_sha]=$SHA"
+            echo "Asked $repo to run its contract suite against $SHA."
+          done

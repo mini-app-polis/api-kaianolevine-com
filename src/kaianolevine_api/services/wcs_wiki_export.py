@@ -44,12 +44,10 @@ RETRY_AFTER_S = 20
 
 #: What built this process, in every ETag. The revision only moves with the
 #: data; a deploy that changes what the export emits must change the ETag
-#: too, or a warm reader's 304 keeps it on the old output. Railway names the
-#: commit; anywhere else the process's start time does, which costs one
-#: rebuild per restart and is never stale.
-BUILD = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:12] or (
-    f"start{int(time.time())}"
-)
+#: too, or a warm reader's 304 keeps it on the old output. The pipeline's
+#: image names its commit (SOURCE_COMMIT); anywhere else the process's start
+#: time does, which costs one rebuild per restart and is never stale.
+BUILD = (os.environ.get("SOURCE_COMMIT") or "")[:12] or (f"start{int(time.time())}")
 
 
 class ExportBusy(Exception):

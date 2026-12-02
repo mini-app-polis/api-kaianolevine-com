@@ -19,6 +19,16 @@
 // repositories, so this file manages api-kaianolevine-com and nothing else.
 // Removing the service from this file would delete it on the next apply.
 //
+// The service runs an image, not a branch: its source is the GHCR tag named
+// for the environment, ghcr.io/mini-app-polis/api-kaianolevine-com:production.
+// The canonical pipeline's deploy stage (.github/workflows/ci.yml) pushes the
+// release's image, moves that tag to it and asks Railway for a deployment, so
+// the pipeline is the only thing that changes what runs. Railway builds
+// nothing, and auto-updates are off, so it never moves to a newer image on
+// its own. Development's service pulls the :development tag the same way, set
+// on its dashboard since this file does not manage development. The package
+// is public, so Railway pulls it without credentials.
+//
 // The start command is the image's CMD (Dockerfile), and is deliberately not
 // declared here as well: two declarations are two to keep in step.
 //
@@ -41,7 +51,7 @@
 // tests/unit/test_railway_variables.py fails when a Settings field
 // is neither declared here nor listed there as deliberately left out.
 
-import { defineRailway, github, preserve, project, service } from "railway/iac";
+import { defineRailway, image, preserve, project, service } from "railway/iac";
 
 export const partial = "api-kaianolevine-com";
 
@@ -139,9 +149,11 @@ export default defineRailway((ctx) => {
   }
 
   const api = service("api-kaianolevine-com", {
-    source: github("mini-app-polis/api-kaianolevine-com", { branch: "main" }),
-    // Root Dockerfile with digest-pinned bases and a non-root user (CD-021).
-    build: { builder: "DOCKERFILE" as const, dockerfilePath: "Dockerfile" },
+    // The pipeline's build stage makes this image from the root Dockerfile,
+    // with digest-pinned bases and a non-root user (CD-021).
+    source: image("ghcr.io/mini-app-polis/api-kaianolevine-com:production", {
+      autoUpdates: { type: "disabled" },
+    }),
     replicas: { [REGION]: 1 },
     domains: [{ domain: "api.kaianolevine.com", port: 8080 }],
     // Its private hostname, courteous-purpose.railway.internal.
