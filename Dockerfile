@@ -1,7 +1,8 @@
-# The API's image. The canonical pipeline's build stage builds it from here,
-# and Railway runs the tag its deploy stage moves (.railway/railway.ts), so
-# the base image, interpreter patch and system packages are recorded in the
-# repo instead of inferred by the builder at build time (CD-021).
+# The API's image. The canonical pipeline's build stage builds and tests it
+# from here, and Railway builds the same commit from here when the pipeline
+# deploys it (.railway/railway.ts), so the base image, interpreter patch and
+# system packages are recorded in the repo instead of inferred by the builder
+# at build time (CD-021).
 #
 # Base images are pinned by digest (CD-022) — the same python and uv digests
 # as db-ops. To move to a newer patch, look up the tag's current digest and
@@ -39,9 +40,11 @@ COPY scripts ./scripts
 COPY migrations ./migrations
 RUN uv sync --locked --no-dev
 
-# The commit the image is built from, which the pipeline's build stage passes
-# as a build argument and GET /version reports. Empty outside a pipeline
-# build. After the layers above, so a new commit reuses them.
+# The commit the image is built from, which GET /version reports: the
+# pipeline's build stage passes it as a build argument, and its deploy stage
+# sets it on the Railway service, which passes a service variable to the ARG
+# of its name. Empty outside a pipeline build. After the layers above, so a
+# new commit reuses them.
 ARG SOURCE_COMMIT=""
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 

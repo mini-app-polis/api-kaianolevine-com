@@ -15,16 +15,16 @@ re-applies `main` by hand. Both call the shared workflows in
 `mini-app-polis/.github`. Railway itself does not read this directory at
 deploy time.
 
-The service's source is the image tag
-`ghcr.io/mini-app-polis/api-kaianolevine-com:production`, with auto-updates
-off: the canonical pipeline's deploy stage (`.github/workflows/ci.yml`)
-pushes each release's image, moves the tag to it and asks Railway for a
-deployment. Railway builds nothing and deploys no branch.
+The service has no source, neither a branch nor an image: the canonical
+pipeline's deploy stage (`.github/workflows/ci.yml`) uploads the commit it
+built and tested, and Railway builds it from the root Dockerfile. Railway
+deploys no branch. `railway.ts` declares no source, so an apply leaves it as
+it is; it was disconnected once on the dashboard.
 
 Development is not managed here: Railway refuses `railway config plan`
 with a development-scoped project token. The development service keeps the
-settings its dashboard holds, whose source is the `:development` tag, which
-the pipeline moves on every push to `dev`.
+settings its dashboard holds, with no source, disconnected there the same
+way; the pipeline uploads to it on every push to `dev`.
 
 A variable the service starts reading must be added to `SHARED` here, or the
 next apply removes it.
