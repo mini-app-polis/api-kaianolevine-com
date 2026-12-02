@@ -156,12 +156,12 @@ service container, and the security scan, then builds the image from the
 root Dockerfile. A push to `dev` deploys that image to development; a merge
 of the promotion pull request into `main` releases it with semantic-release
 and deploys the release to production, behind the `production` GitHub
-Environment. Each deploy pushes the image to
-`ghcr.io/mini-app-polis/api-kaianolevine-com`, moves the environment's tag
-(`:development` or `:production`) to it, asks Railway for a deployment of
-the service that pulls that tag, and is verified at `/health` and
-`/version`. Railway never builds or deploys from a branch; the pipeline is
-the only thing that changes what runs.
+Environment. Each deploy pushes the tested image to
+`ghcr.io/mini-app-polis/api-kaianolevine-com` as the record of what runs,
+uploads the same commit to the Railway service, which builds it from the
+Dockerfile, and is verified at `/health` and `/version`. Railway never
+deploys from a branch; the pipeline is the only thing that changes what
+runs.
 
 After the pipeline, `ci.yml` smoke-tests the live API (a scoped route
 without a key must answer 401 with the error envelope), and on `dev` asks

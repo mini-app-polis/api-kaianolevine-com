@@ -19,15 +19,15 @@
 // repositories, so this file manages api-kaianolevine-com and nothing else.
 // Removing the service from this file would delete it on the next apply.
 //
-// The service runs an image, not a branch: its source is the GHCR tag named
-// for the environment, ghcr.io/mini-app-polis/api-kaianolevine-com:production.
-// The canonical pipeline's deploy stage (.github/workflows/ci.yml) pushes the
-// release's image, moves that tag to it and asks Railway for a deployment, so
-// the pipeline is the only thing that changes what runs. Railway builds
-// nothing, and auto-updates are off, so it never moves to a newer image on
-// its own. Development's service pulls the :development tag the same way, set
-// on its dashboard since this file does not manage development. The package
-// is public, so Railway pulls it without credentials.
+// The service has no source, neither a branch nor an image: the canonical
+// pipeline's deploy stage (.github/workflows/ci.yml) uploads the commit it
+// built and tested, and Railway builds it from the root Dockerfile. With no
+// source Railway has nothing to deploy on its own, so the pipeline is the
+// only thing that changes what runs. (Pulling the pipeline's own image from
+// GHCR would need registry credentials on the service, which Railway offers
+// only on Pro.) No `source` is declared, so an apply leaves the service's
+// source as it is; it was disconnected once on the dashboard, in development
+// too, since this file does not manage development.
 //
 // The start command is the image's CMD (Dockerfile), and is deliberately not
 // declared here as well: two declarations are two to keep in step.
@@ -51,7 +51,7 @@
 // tests/unit/test_railway_variables.py fails when a Settings field
 // is neither declared here nor listed there as deliberately left out.
 
-import { defineRailway, image, preserve, project, service } from "railway/iac";
+import { defineRailway, preserve, project, service } from "railway/iac";
 
 export const partial = "api-kaianolevine-com";
 
@@ -149,11 +149,10 @@ export default defineRailway((ctx) => {
   }
 
   const api = service("api-kaianolevine-com", {
-    // The pipeline's build stage makes this image from the root Dockerfile,
-    // with digest-pinned bases and a non-root user (CD-021).
-    source: image("ghcr.io/mini-app-polis/api-kaianolevine-com:production", {
-      autoUpdates: { type: "disabled" },
-    }),
+    // Railway builds what the deploy stage uploads from the root Dockerfile,
+    // with digest-pinned bases and a non-root user (CD-021), whose CMD is the
+    // start command (CD-017).
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     replicas: { [REGION]: 1 },
     domains: [{ domain: "api.kaianolevine.com", port: 8080 }],
     // Its private hostname, courteous-purpose.railway.internal.
