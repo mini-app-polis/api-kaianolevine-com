@@ -1,3 +1,10 @@
+## [2.104.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.0...v2.104.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **docs:** list SOURCE_COMMIT in .env.example in place of RAILWAY_GIT_COMMIT_SHA, which nothing reads now (DOC-004) ([fb65d48](https://github.com/mini-app-polis/api-kaianolevine-com/commit/fb65d48aefd9f6bfce915a30e0a11d3091b06dd8))
+
 # [2.104.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.103.0...v2.104.0) (2026-12-02)
 
 
