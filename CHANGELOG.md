@@ -1,3 +1,19 @@
+## [2.104.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.1...v2.104.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.14.5 ([e1086c1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/e1086c10cc258d5e00ba95fb3869d9ab1925d310))
+* **deps:** bump miniapppolis-common-utils to 9.15.0 ([37dc6f0](https://github.com/mini-app-polis/api-kaianolevine-com/commit/37dc6f00892c84dd75a03d64cfdc81886827aa54))
+* **deps:** bump miniapppolis-common-utils to 9.15.1 ([169ca4e](https://github.com/mini-app-polis/api-kaianolevine-com/commit/169ca4e42b3cec0e9b35593db4ad681160e373b9))
+* **deps:** bump miniapppolis-common-utils to 9.16.0 ([a5c5a02](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a5c5a02735608e577f486fd32861bba2ea7d3761))
+* **deps:** bump miniapppolis-common-utils to 9.16.1 ([bbc66ef](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bbc66ef4b82c1e1a0d8393c22c46be17475c5894))
+* **deps:** bump miniapppolis-identity to 2.5.2 ([b210190](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b2101903982b1f2ace5dea990967aa45979f3cda))
+* **deps:** bump the minor-and-patch group with 4 updates ([3bc2408](https://github.com/mini-app-polis/api-kaianolevine-com/commit/3bc2408766c870ba4f0b308d0cc879539f93c2da))
+* **deps:** patch vulnerable dependencies (filelock) ([75af66f](https://github.com/mini-app-polis/api-kaianolevine-com/commit/75af66fbe2cebb823b464d3264e346536c412bc6))
+* **deps:** update sentry-sdk[fastapi] requirement ([979805e](https://github.com/mini-app-polis/api-kaianolevine-com/commit/979805e11101b2c4a35413db5d37dce8393e74d7))
+* **railway:** declare SOURCE_COMMIT, which the deploy stage sets on the service ([3b5299f](https://github.com/mini-app-polis/api-kaianolevine-com/commit/3b5299f2531ace65c00a5428de7d5b53329c6fe5))
+
 ## [2.104.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.0...v2.104.1) (2026-12-02)
 
 
