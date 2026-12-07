@@ -173,6 +173,9 @@ export default defineRailway((ctx) => {
       // The names whose values the startup settings log may show; Doppler
       // writes it from mini-app-polis/infra, and mini_app_polis reads it.
       SETTINGS_ALLOWLIST: preserve(),
+      // The commit the service runs, which GET /version reports. The
+      // pipeline's deploy stage sets it at each deploy; it is not in Doppler.
+      SOURCE_COMMIT: preserve(),
       DATABASE_URL: preserve(),
       // OPS-002: the schema-owning role's connection, read by
       // scripts/apply_migrations.py. Like DATABASE_URL, a database URL.

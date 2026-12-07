@@ -139,6 +139,15 @@ def test_every_settings_field_is_declared_or_deliberately_left_out() -> None:
     )
 
 
+def test_the_commit_the_deploy_stage_sets_is_declared() -> None:
+    """SOURCE_COMMIT is read from the environment, not through Settings.
+
+    The check above cannot see it, and the pipeline sets it on the service at
+    each deploy: undeclared, every plan wants to delete it.
+    """
+    assert "SOURCE_COMMIT" in _declared_names()
+
+
 def test_the_not_declared_list_names_only_optional_undeclared_fields() -> None:
     fields = Settings.model_fields
     declared = _declared_names()
