@@ -1,3 +1,10 @@
+## [2.104.3](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.2...v2.104.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.17.0 ([8020052](https://github.com/mini-app-polis/api-kaianolevine-com/commit/80200524c63833d584406436cea74785c6dce616))
+
 ## [2.104.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.1...v2.104.2) (2026-12-07)
 
 
