@@ -1,3 +1,12 @@
+## [2.104.6](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.5...v2.104.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **db:** wait out a waking database at boot and on each connect where sleeping ([1986c7d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/1986c7df70ab1f4cc84d5155b021b498217759f9))
+* **deps:** bump miniapppolis-common-utils to 9.17.2 ([c6cb8d1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c6cb8d118c9f1a77b3ba09b8fd1c3c18432b3b32))
+* **deps:** bump miniapppolis-common-utils to 9.17.3 ([ffbc598](https://github.com/mini-app-polis/api-kaianolevine-com/commit/ffbc598113dae30d9cc5d056bc8c22951df00560))
+
 ## [2.104.5](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.4...v2.104.5) (2026-12-09)
 
 
