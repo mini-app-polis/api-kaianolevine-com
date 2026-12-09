@@ -1,3 +1,15 @@
+## [2.104.4](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.3...v2.104.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **observability:** sample 10% of traces in production and none elsewhere ([85e2274](https://github.com/mini-app-polis/api-kaianolevine-com/commit/85e2274071435424ec4be9e9ac93dbbf1d052b30))
+
+
+### Performance Improvements
+
+* **ingest:** file a set's plays in a fixed number of statements ([249ddab](https://github.com/mini-app-polis/api-kaianolevine-com/commit/249ddabf8c22a136d896671dec2f340185e7beb7))
+
 ## [2.104.3](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.2...v2.104.3) (2026-12-08)
 
 
