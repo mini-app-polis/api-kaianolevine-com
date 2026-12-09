@@ -308,3 +308,110 @@ class TestRunFlow:
         # Verify pg_advisory_unlock was still called.
         execute_sqls = [str(c.args[0]) for c in conn.execute.await_args_list]
         assert any("pg_advisory_unlock" in s for s in execute_sqls)
+
+
+class _WakeFakes:
+    """A connect that fails with each of ``failures`` in turn, then succeeds,
+    and a clock that only moves when the runner sleeps."""
+
+    def __init__(self, failures):
+        self.failures = list(failures)
+        self.now = 0.0
+        self.sleeps = []
+        self.calls = []
+        self.connection = object()
+
+    async def connect(self, dsn, **kwargs):
+        self.calls.append((dsn, kwargs))
+        if self.failures:
+            raise self.failures.pop(0)
+        return self.connection
+
+    async def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    def clock(self):
+        return self.now
+
+
+class TestConnect:
+    """The runner is the first thing a waking API does, so it waits out a
+    database that is still waking from Railway's sleep."""
+
+    async def _connect(self, fakes, **kwargs):
+        return await runner._connect(
+            "postgresql://x",
+            connect=fakes.connect,
+            sleep=fakes.sleep,
+            clock=fakes.clock,
+            **kwargs,
+        )
+
+    @pytest.mark.asyncio
+    async def test_connects_on_the_first_attempt_when_the_database_is_up(self):
+        fakes = _WakeFakes([])
+
+        assert await self._connect(fakes) is fakes.connection
+        assert fakes.sleeps == []
+        assert fakes.calls == [
+            ("postgresql://x", {"timeout": runner.CONNECT_ATTEMPT_TIMEOUT_SECONDS})
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ConnectionRefusedError(111, "Connection refused"),
+            TimeoutError(),
+            runner.asyncpg.CannotConnectNowError("the database system is starting up"),
+        ],
+        ids=["refused", "timed-out", "starting-up"],
+    )
+    async def test_retries_a_waking_database_until_it_answers(self, error):
+        fakes = _WakeFakes([error, error])
+
+        assert await self._connect(fakes) is fakes.connection
+        assert fakes.sleeps == [0.5, 1.0]
+
+    @pytest.mark.asyncio
+    async def test_gives_up_once_the_deadline_passes(self):
+        fakes = _WakeFakes([ConnectionRefusedError()] * 100)
+
+        with pytest.raises(ConnectionRefusedError):
+            await self._connect(fakes, deadline_seconds=4.0)
+
+        assert fakes.sleeps == [0.5, 1.0, 2.0, 0.5]
+
+    @pytest.mark.asyncio
+    async def test_a_wrong_password_fails_at_once(self):
+        fakes = _WakeFakes([runner.asyncpg.InvalidPasswordError("bad password")])
+
+        with pytest.raises(runner.asyncpg.InvalidPasswordError):
+            await self._connect(fakes)
+
+        assert fakes.sleeps == []
+
+    @pytest.mark.asyncio
+    async def test_run_waits_for_a_waking_database(self, tmp_path, monkeypatch):
+        migrations = tmp_path / "migrations"
+        migrations.mkdir()
+        monkeypatch.setattr(runner, "MIGRATIONS_DIR", migrations)
+        monkeypatch.setattr(runner.asyncio, "sleep", AsyncMock())
+
+        conn = MagicMock()
+        conn.execute = AsyncMock()
+        conn.fetch = AsyncMock(return_value=[])
+        conn.close = AsyncMock()
+        connect = AsyncMock(
+            side_effect=[ConnectionRefusedError(111, "Connection refused"), conn]
+        )
+
+        with patch("apply_migrations.asyncpg.connect", connect):
+            result = await runner._run(
+                "postgresql://x", bootstrap=False, bootstrap_exclude=set()
+            )
+
+        assert result == 0
+        assert connect.await_count == 2
+        conn.close.assert_awaited_once()
