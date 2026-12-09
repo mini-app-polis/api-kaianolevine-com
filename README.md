@@ -333,6 +333,14 @@ and once there has been no request for 3 minutes the Discord outbox drain,
 the GitHub dashboard refresh and the Spotify token check skip their work
 until the next one.
 
+The database may be asleep too, and refuses connections for a few seconds
+while it boots. Both connects wait it out, retrying refused, reset and
+timed-out connections and Postgres' "starting up" refusal with a doubling
+wait, and failing at once on anything else: the migration runner at boot
+(`scripts/apply_migrations.py`, up to 60 seconds) and, where sleeping is on,
+each connection the engine opens (`connect_waking` in
+`src/kaianolevine_api/database.py`, up to 30 seconds).
+
 It is on when `SLEEP_WHEN_IDLE` is unset and `ENVIRONMENT` is
 `development`, and `SLEEP_WHEN_IDLE` turns it on or off anywhere. Production
 leaves it unset, so it is off there, and production's Serverless setting

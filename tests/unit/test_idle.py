@@ -76,7 +76,13 @@ def test_the_engine_keeps_no_connections_when_sleeping_is_on(
 ) -> None:
     on = _settings(monkeypatch, ENVIRONMENT="development")
     monkeypatch.setattr(database, "get_settings", lambda: on)
-    assert database._pool_options() == {"poolclass": NullPool}
+    options = database._pool_options("postgresql+asyncpg://u:p@h:5432/app_test")
+    assert options["poolclass"] is NullPool
+    # Each connect waits out a database that is waking from its own sleep,
+    # reaching it through asyncpg's own URL form.
+    creator = options["async_creator"]
+    assert creator.func is database.connect_waking
+    assert creator.args == ("postgresql://u:p@h:5432/app_test",)
 
 
 def test_the_engine_pools_where_sleeping_is_off(
@@ -84,7 +90,9 @@ def test_the_engine_pools_where_sleeping_is_off(
 ) -> None:
     off = _settings(monkeypatch, ENVIRONMENT="production")
     monkeypatch.setattr(database, "get_settings", lambda: off)
-    assert database._pool_options() == {"pool_pre_ping": True}
+    assert database._pool_options("postgresql+asyncpg://u:p@h:5432/app_test") == {
+        "pool_pre_ping": True
+    }
 
 
 async def test_the_outbox_drain_holds_off_while_quiet(
