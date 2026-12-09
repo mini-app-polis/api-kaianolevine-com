@@ -157,6 +157,34 @@ class CatalogMatcher:
         self._own_by_key: dict[tuple[str, str], TrackCatalog] = {}
         self._precedent: dict[tuple[str, str, str], uuid.UUID] | None = None
         self._aliases: dict[tuple[str, str, str], uuid.UUID] | None = None
+        #: Entries the ingest created and has not flushed yet: the loose
+        #: index takes them in, whenever it is loaded.
+        self._created: list[TrackCatalog] = []
+
+    def add_created(self, catalog: TrackCatalog) -> None:
+        """Take in an entry the caller created, so later plays find it."""
+        self.by_pair[(catalog.title_normalized, catalog.artist_normalized)] = catalog
+        self._created.append(catalog)
+        if self._version_index is not None:
+            self._index(catalog)
+
+    def _index(self, c: TrackCatalog) -> None:
+        # An owner-edit entry is keyed as one, whatever its title.
+        key = (
+            loose_title_key(
+                c.title + (f" {c.remix}" if c.remix else ""),
+                owner_edit=True if c.owner_edit else None,
+            ),
+            main_artist_key(c.artist),
+        )
+        index = self._version_index
+        assert index is not None
+        index.setdefault(key, []).append(c)
+        if self.owner_id is None or c.owner_id == self.owner_id:
+            key = (c.title_normalized, c.artist_normalized)
+            held = self._own_by_key.get(key)
+            if held is None or _most_played_last(c) > _most_played_last(held):
+                self._own_by_key[key] = c
 
     async def prefetch(self, pairs: Iterable[tuple[str, str]]) -> None:
         """Load the owner's entries under ``pairs`` in one query."""
@@ -190,20 +218,9 @@ class CatalogMatcher:
                 TrackCatalog.library == self.library,
             )
             for c in (await self.session.execute(live)).scalars():
-                # An owner-edit entry is keyed as one, whatever its title.
-                key = (
-                    loose_title_key(
-                        c.title + (f" {c.remix}" if c.remix else ""),
-                        owner_edit=True if c.owner_edit else None,
-                    ),
-                    main_artist_key(c.artist),
-                )
-                self._version_index.setdefault(key, []).append(c)
-                if self.owner_id is None or c.owner_id == self.owner_id:
-                    key = (c.title_normalized, c.artist_normalized)
-                    held = self._own_by_key.get(key)
-                    if held is None or _most_played_last(c) > _most_played_last(held):
-                        self._own_by_key[key] = c
+                self._index(c)
+            for c in self._created:
+                self._index(c)
         return self._version_index
 
     async def find_loose(self, display: str, artist: str) -> TrackCatalog | None:
@@ -400,16 +417,37 @@ async def lookup_catalog(
     return out
 
 
-async def _record_play_alias(
-    session: AsyncSession, catalog_id: uuid.UUID, track: IngestTrack
+def _play_alias(catalog_id: uuid.UUID, track: IngestTrack) -> dict[str, object]:
+    key_title, key_artist, key_remix = alias_key(track.title, track.artist, track.remix)
+    return {
+        "catalog_id": catalog_id,
+        "title": track.title,
+        "artist": track.artist,
+        "remix": track.remix,
+        "key_title": key_title,
+        "key_artist": key_artist,
+        "key_remix": key_remix,
+        "source": "play",
+    }
+
+
+async def _record_play_aliases(
+    session: AsyncSession, aliases: list[dict[str, object]]
 ) -> None:
-    await record_alias(
-        session,
-        catalog_id=catalog_id,
-        title=track.title,
-        artist=track.artist,
-        remix=track.remix,
-        source="play",
+    """Every spelling the set's plays were matched under, in one statement.
+    The first play of a spelling gives its row; one the entry already has is
+    left as it is."""
+    rows: dict[tuple[object, ...], dict[str, object]] = {}
+    for a in aliases:
+        rows.setdefault(
+            (a["key_title"], a["key_artist"], a["key_remix"], a["catalog_id"]), a
+        )
+    if not rows:
+        return
+    await session.execute(
+        pg_insert(CatalogAlias)
+        .values(list(rows.values()))
+        .on_conflict_do_nothing(constraint="uq_catalog_aliases_key_entry")
     )
 
 
@@ -453,6 +491,9 @@ async def reconcile_set_tracks(
     matcher = CatalogMatcher(session, None)
     await matcher.prefetch(keys.pair for _, keys in work_items)
     catalog_by_pair = matcher.by_pair
+    # Written once the plays are filed, so a set is a fixed number of
+    # statements however many plays it has.
+    play_aliases: list[dict[str, object]] = []
 
     for ingest_track, keys in work_items:
         pair = keys.pair
@@ -502,6 +543,8 @@ async def reconcile_set_tracks(
         if catalog is None:
             genre, subgenre = catalog_genre(ingest_track.genre)
             catalog = TrackCatalog(
+                # Set here, not on flush, so the play is filed under it now.
+                id=uuid.uuid4(),
                 owner_id=owner_id,
                 title=new_title,
                 artist=catalog_artist(ingest_track.artist),
@@ -519,8 +562,7 @@ async def reconcile_set_tracks(
                 last_played=set_date,
             )
             session.add(catalog)
-            await session.flush()
-
+            matcher.add_created(catalog)
             catalog_by_pair[pair] = catalog
 
             # Confidence escalation for first play only happens via the "bpm + genre present" rule.
@@ -533,13 +575,13 @@ async def reconcile_set_tracks(
             )
 
             db_track.catalog_id = catalog.id
-            await _record_play_alias(session, catalog.id, ingest_track)
+            play_aliases.append(_play_alias(catalog.id, ingest_track))
             catalog_new += 1
             continue
 
         # Track is a play-unaltered ledger row; reconciliation links it to the best-known catalog.
         db_track.catalog_id = catalog.id
-        await _record_play_alias(session, catalog.id, ingest_track)
+        play_aliases.append(_play_alias(catalog.id, ingest_track))
 
         before = (
             catalog.genre,
@@ -591,6 +633,11 @@ async def reconcile_set_tracks(
             catalog_updated += 1
         else:
             catalog_unchanged += 1
+
+    # New entries, plays and entry updates in one flush (entries first: the
+    # plays and spellings refer to them), then the spellings.
+    await session.flush()
+    await _record_play_aliases(session, play_aliases)
 
     log.info(
         "%s reconciliation done catalog_new=%s updated=%s tracks=%s",

@@ -82,6 +82,19 @@ charts.
 """
 
 
+#: The share of production requests traced to Sentry. Every query in a traced
+#: request is a span, and the fleet's Sentry plan holds 5M spans a month across
+#: both APIs: at every request they used it up in ten days. Errors are reported
+#: whatever this is.
+PRODUCTION_TRACES_SAMPLE_RATE = 0.1
+
+
+def traces_sample_rate(environment: str) -> float:
+    """How many requests are traced: a sample in production, none elsewhere,
+    where the test suites would spend the quota."""
+    return PRODUCTION_TRACES_SAMPLE_RATE if environment.lower() == "production" else 0.0
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize and tear down process-level app resources."""
@@ -93,7 +106,7 @@ async def lifespan(_app: FastAPI):
         dsn_var="SENTRY_DSN_APIS",
         dsn=settings.SENTRY_DSN_APIS or "",
         integrations=[FastApiIntegration()],
-        traces_sample_rate=1.0,
+        traces_sample_rate=traces_sample_rate(settings.ENVIRONMENT),
     )
     logger.info(
         with_log_prefix(

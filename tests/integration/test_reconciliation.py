@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from kaianolevine_api.models import CatalogAlias
 from kaianolevine_api.models import Set as DbSet
 from kaianolevine_api.models import Track as DbTrack
 from kaianolevine_api.models import TrackCatalog as DbCatalog
@@ -229,3 +231,115 @@ async def test_reconciliation_data_quality_enrichment_fields(async_engine) -> No
             "partial",
             "complete",
         ]
+
+
+def _set_tracks(n: int, *, offset: int = 0) -> list[IngestTrack]:
+    return [
+        IngestTrack(
+            play_order=i + 1,
+            play_time=None,
+            title=f"Song {offset + i}",
+            artist=f"Artist {offset + i}",
+            genre="R&B",
+            bpm=100.0,
+            release_year=2020,
+            length_secs=None,
+            label=None,
+            remix=None,
+            comment=None,
+        )
+        for i in range(n)
+    ]
+
+
+async def _reconcile_counting_writes(
+    async_engine, tracks: list[IngestTrack], source_file: str
+) -> tuple[int, uuid.UUID]:
+    """Ingest ``tracks`` as a new set; the INSERT and UPDATE statements the
+    reconciliation sent, and the set's id."""
+    sessionmaker = async_sessionmaker(
+        async_engine, expire_on_commit=False, autoflush=False
+    )
+    writes: list[str] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany) -> None:
+        if statement.lstrip().upper().startswith(("INSERT", "UPDATE")):
+            writes.append(statement)
+
+    async with sessionmaker() as session:
+        db_set = DbSet(
+            owner_id="dev-owner",
+            set_date=date(2026, 3, 8),
+            venue="MADjam",
+            source_file=source_file,
+        )
+        session.add(db_set)
+        await session.flush()
+        event.listen(async_engine.sync_engine, "before_cursor_execute", count)
+        try:
+            await reconcile_set_tracks(
+                session=session,
+                owner_id="dev-owner",
+                set_id=db_set.id,
+                set_date=date(2026, 3, 8),
+                tracks=tracks,
+            )
+        finally:
+            event.remove(async_engine.sync_engine, "before_cursor_execute", count)
+        await session.commit()
+        return len(writes), db_set.id
+
+
+async def test_reconciliation_writes_do_not_grow_with_the_set(async_engine) -> None:
+    small, _ = await _reconcile_counting_writes(async_engine, _set_tracks(2), "a.csv")
+    large, set_id = await _reconcile_counting_writes(
+        async_engine, _set_tracks(30, offset=100), "b.csv"
+    )
+    assert large == small
+
+    sessionmaker = async_sessionmaker(async_engine, expire_on_commit=False)
+    async with sessionmaker() as session:
+        tracks = (
+            (await session.execute(select(DbTrack).where(DbTrack.set_id == set_id)))
+            .scalars()
+            .all()
+        )
+        assert len(tracks) == 30
+        assert all(t.catalog_id is not None for t in tracks)
+        aliases = (
+            await session.execute(
+                select(func.count())
+                .select_from(CatalogAlias)
+                .where(CatalogAlias.catalog_id.in_([t.catalog_id for t in tracks]))
+            )
+        ).scalar_one()
+        assert aliases == 30
+
+
+async def test_reconciliation_files_repeat_plays_under_one_new_entry(
+    async_engine,
+) -> None:
+    tracks = _set_tracks(1) + [
+        t.model_copy(update={"play_order": 2}) for t in _set_tracks(1)
+    ]
+    _, set_id = await _reconcile_counting_writes(async_engine, tracks, "c.csv")
+
+    sessionmaker = async_sessionmaker(async_engine, expire_on_commit=False)
+    async with sessionmaker() as session:
+        rows = (
+            (await session.execute(select(DbTrack).where(DbTrack.set_id == set_id)))
+            .scalars()
+            .all()
+        )
+        assert len({t.catalog_id for t in rows}) == 1
+        entry = await session.get(DbCatalog, rows[0].catalog_id)
+        assert entry is not None
+        assert entry.play_count == 2
+        aliases = (
+            await session.execute(
+                select(func.count())
+                .select_from(CatalogAlias)
+                .where(CatalogAlias.catalog_id == entry.id)
+            )
+        ).scalar_one()
+        assert aliases == 1
