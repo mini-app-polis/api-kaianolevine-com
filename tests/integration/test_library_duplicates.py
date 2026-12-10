@@ -184,13 +184,13 @@ async def test_a_report_that_changes_anything_sends_no_warning(
     # A file added, a group dropped, a reason changed, a file's values changed.
     await _report(client, _group("k1", "a1", "a2", "a3"), _group("k2", "b1", "b2"))
     await _report(client, _group("k1", "a1", "a2", "a3"))
-    await _report(client, _group("k1", "a1", "a2", "a3", reasons=["same_isrc"]))
+    await _report(client, _group("k1", "a1", "a2", "a3", reasons=["same_name"]))
     await _report(
-        client, _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_isrc"])
+        client, _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_name"])
     )
     await _report(
         client,
-        _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_isrc"]),
+        _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_name"]),
         _group("k3", "c1", "c2"),
     )
 
