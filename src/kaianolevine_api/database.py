@@ -1,20 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from functools import lru_cache, partial
 from typing import Any
 
 import asyncpg
+from mini_app_polis.logger import LOG_WARNING, get_logger, with_log_prefix
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from . import idle
 from .config import Settings, get_settings
 
-logger = logging.getLogger(__name__)
+logger = get_logger()
 
 # Where the service sleeps when idle, its database may be asleep too. The
 # request that wakes it waits this long for the database to come up, rather
@@ -62,11 +62,11 @@ async def connect_waking(
                 raise
             wait = min(delay, remaining)
             logger.warning(
-                "Database not accepting connections yet (attempt %d, %s); "
-                "retrying in %.1fs.",
-                attempt,
-                type(exc).__name__,
-                wait,
+                with_log_prefix(
+                    LOG_WARNING,
+                    f"Database not accepting connections yet (attempt {attempt},"
+                    f" {type(exc).__name__}); retrying in {wait:.1f}s.",
+                )
             )
             await sleep(wait)
             delay = min(delay * 2, WAKE_MAX_DELAY_SECONDS)
