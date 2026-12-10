@@ -1,3 +1,10 @@
+# [2.106.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.105.0...v2.106.0) (2026-12-10)
+
+
+### Features
+
+* **duplicates:** warn the errors channel when a report rewrites unchanged groups ([bec41a9](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bec41a9a73fa9758ff23936e88c4d2c140ad24e5))
+
 # [2.105.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.7...v2.105.0) (2026-12-10)
 
 
