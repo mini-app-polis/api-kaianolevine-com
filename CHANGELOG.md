@@ -1,3 +1,10 @@
+## [2.104.7](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.6...v2.104.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* **database:** log the database wake wait through the shared logger ([b4ddfd2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b4ddfd28c51985bdf7a48de87cf58ce225932646))
+
 ## [2.104.6](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.5...v2.104.6) (2026-12-09)
 
 
