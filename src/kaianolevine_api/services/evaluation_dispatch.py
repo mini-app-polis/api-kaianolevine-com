@@ -68,7 +68,9 @@ class RepositoryPayload(EvaluationRepositoryPayload):
     """
 
     sha: str | None = Field(default=None, description="The commit to evaluate.")
-    phase: str | None = Field(default=None, description="pre-release or post-release.")
+    phase: str | None = Field(
+        default=None, description="pre-release, post-release or pull-request."
+    )
 
 
 class RepositoryMessage(QueueMessage[RepositoryPayload]):
@@ -99,7 +101,8 @@ class EvaluationJob:
     run_id: str | None = None
     #: The commit to read instead of ``ref``, when CI pinned one.
     sha: str | None = None
-    #: ``pre-release`` or ``post-release``, when the release path asked.
+    #: ``pre-release`` or ``post-release`` when the release path asked,
+    #: ``pull-request`` when a pull request did.
     phase: str | None = None
 
     def as_message(self) -> dict[str, Any]:

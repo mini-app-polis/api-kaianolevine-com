@@ -50,6 +50,16 @@ Errors return:
 * `GET /v1/evaluations` — list findings (`repo`, `dimension`, `severity`, `limit`, `offset`)
 * `GET /v1/evaluations/summary` — aggregate by severity and dimension
 * `POST /v1/evaluations` — write findings; protected
+* `POST /v1/evaluations/runs` — ask evaluator-cog to grade one repository (`repo`, `ref`, optional `sha` and `phase`); answers 202 once the job is on the queue; protected
+* `GET /v1/evaluations/runs/outcome` — the newest evaluation of one commit in one phase (`repo`, `sha`, `phase`, `mode`, `since`, `settle_seconds`): its state and findings counted by severity
+
+An evaluation request may name a `phase`, recorded on every finding:
+
+* `pre-release` — the commit about to be released; must name its `sha`, since it has no tag yet.
+* `post-release` — the release just published.
+* `pull-request` — a commit a pull request proposes, on any branch of the repository; must name its `sha`. Its findings are read through the outcome endpoint only. They describe that commit, not the repository as it stands on main, so they are kept out of `GET /v1/evaluations` and the summary (and so Pipeline Health), and never open or close a failing streak, escalate to Discord or open, comment on or close a GitHub Issue.
+
+Findings with no phase, and pre-release and post-release findings, are the repository's current findings as before.
 
 ### Stats
 

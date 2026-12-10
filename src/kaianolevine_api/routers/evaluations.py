@@ -18,6 +18,7 @@ from ..database import get_db_session
 from ..models import PipelineEvaluation as DbEval
 from ..models import StandardsCatalog as DbCatalog
 from ..schemas import (
+    PULL_REQUEST_PHASE,
     Envelope,
     EvaluationFindingCreate,
     EvaluationFleetAccepted,
@@ -57,6 +58,12 @@ router = APIRouter()
 # stays deterministic for legacy rows.
 _EVALUATED_AT = func.coalesce(DbEval.evaluated_at, DbEval.created_at)
 
+# Rows that describe the repository as it stands on main. A pull-request
+# evaluation grades a commit main may never have, so its rows are read only
+# through the outcome endpoint. ``phase`` is null on most rows, hence IS
+# DISTINCT FROM rather than !=.
+_ON_MAIN = DbEval.phase.is_distinct_from(PULL_REQUEST_PHASE)
+
 
 def _eligible_latest_evaluation_ids_subquery():
     """
@@ -65,6 +72,9 @@ def _eligible_latest_evaluation_ids_subquery():
     Prefer run_id: at max(evaluated_at), take distinct non-null run_id; return all
     rows with that run_id for the repo+source. If the latest rows only have
     run_id NULL, fall back to rows exactly at max(evaluated_at).
+
+    Pull-request rows are never a repository's latest run: they grade a
+    commit that is not on main.
     """
     latest_ts = (
         select(
@@ -72,6 +82,7 @@ def _eligible_latest_evaluation_ids_subquery():
             DbEval.source,
             func.max(_EVALUATED_AT).label("latest_at"),
         )
+        .where(_ON_MAIN)
         .group_by(DbEval.repo, DbEval.source)
         .subquery()
     )
@@ -88,7 +99,7 @@ def _eligible_latest_evaluation_ids_subquery():
             & (DbEval.source == latest_ts.c.source)
             & (_EVALUATED_AT == latest_ts.c.latest_at),
         )
-        .where(DbEval.run_id.isnot(None))
+        .where(DbEval.run_id.isnot(None), _ON_MAIN)
         .distinct()
         .subquery()
     )
@@ -97,11 +108,15 @@ def _eligible_latest_evaluation_ids_subquery():
         select(latest_run_ids.c.repo, latest_run_ids.c.source).distinct().subquery()
     )
 
-    eligible_by_run = select(DbEval.id).join(
-        latest_run_ids,
-        (DbEval.repo == latest_run_ids.c.repo)
-        & (DbEval.source == latest_run_ids.c.source)
-        & (DbEval.run_id == latest_run_ids.c.run_id),
+    eligible_by_run = (
+        select(DbEval.id)
+        .join(
+            latest_run_ids,
+            (DbEval.repo == latest_run_ids.c.repo)
+            & (DbEval.source == latest_run_ids.c.source)
+            & (DbEval.run_id == latest_run_ids.c.run_id),
+        )
+        .where(_ON_MAIN)
     )
 
     eligible_by_ts = (
@@ -117,7 +132,7 @@ def _eligible_latest_evaluation_ids_subquery():
             (DbEval.repo == has_run_id_at_latest.c.repo)
             & (DbEval.source == has_run_id_at_latest.c.source),
         )
-        .where(has_run_id_at_latest.c.repo.is_(None))
+        .where(has_run_id_at_latest.c.repo.is_(None), _ON_MAIN)
     )
 
     return union(eligible_by_run, eligible_by_ts)
@@ -422,8 +437,12 @@ async def _observe_conformance(row: DbEval, *, session: AsyncSession) -> None:
     finding comments on its Issue once, not once per delivery. A failure is
     logged and the write still answers as stored: the finding is kept
     whatever the signal engine made of it.
+
+    A pull-request row is never observed. It grades a commit that is not on
+    main, so it neither opens nor closes a streak, never escalates to
+    Discord and never opens, comments on or closes an Issue.
     """
-    if not is_production():
+    if not is_production() or row.phase == PULL_REQUEST_PHASE:
         return
     try:
         outcomes = await conformance_signals.observe_row(
@@ -569,6 +588,10 @@ async def evaluation_outcome(
     the API enqueues a second evaluation of the same commit under its own
     run id. The run whose newest row arrived last is the one reported; an
     older one is never mixed into its counts.
+
+    A pull-request evaluation is read here and nowhere else: its rows stay
+    out of GET /v1/evaluations and the summary, which describe each
+    repository as it stands on main.
 
     ``since`` keeps out evaluations from before the caller asked, so a
     re-run decides on the evaluation it asked for rather than finding the

@@ -356,3 +356,99 @@ async def test_a_row_without_versions_leaves_them_out(
     await _post(client, severity="WARN", standards_version="")
     body = issues.open.await_args.kwargs["body"]
     assert "Evaluated" not in body
+
+
+# ── a pull request's commit is not the repository ────────────────────────
+
+_PR_SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+async def _discord_outbox(session: AsyncSession) -> int:
+    rows = await session.execute(text("SELECT count(*) FROM discord_outbox"))
+    return rows.scalar_one()
+
+
+@pytest.mark.asyncio
+async def test_a_pull_request_finding_opens_no_streak_issue_or_message(
+    client: AsyncClient, db_session: AsyncSession, issues
+) -> None:
+    import respx
+    from httpx import Response
+
+    with (
+        respx.mock,
+        patch.object(signals, "observe", AsyncMock()) as observed,
+    ):
+        discord = respx.post(url__startswith="https://discord").mock(
+            return_value=Response(204)
+        )
+        for severity in ("INFO", "WARN", "ERROR", "CRITICAL"):
+            await _post(
+                client,
+                severity=severity,
+                violation_id=f"DOC-{severity}",
+                phase="pull-request",
+                repo_commit=_PR_SHA,
+            )
+
+    observed.assert_not_awaited()
+    issues.open.assert_not_awaited()
+    issues.comment.assert_not_awaited()
+    assert await _streaks(db_session) == []
+    assert await _discord_outbox(db_session) == 0
+    assert not discord.called
+
+
+@pytest.mark.asyncio
+async def test_a_clean_pull_request_evaluation_closes_nothing_on_main(
+    client: AsyncClient, db_session: AsyncSession, issues
+) -> None:
+    """Clean on a branch says nothing about main: its streak stays open."""
+    await _post(client, severity="WARN")
+    await _post(
+        client,
+        severity="SUCCESS",
+        violation_id=None,
+        run_id="deterministic-6.0-pppppppppppp",
+        finding=f"{REPO} passed all deterministic checks for standards v6.0.",
+        phase="pull-request",
+        repo_commit=_PR_SHA,
+    )
+
+    issues.close.assert_not_awaited()
+    assert await _streaks(db_session) == [
+        ("conformance", f"{REPO}/{DET}/DOC-004", 1, False)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_pull_request_finding_does_not_comment_on_mains_issue(
+    client: AsyncClient, db_session: AsyncSession, issues
+) -> None:
+    await _post(client, severity="WARN")
+    await _post(
+        client,
+        severity="WARN",
+        run_id="deterministic-6.0-pppppppppppp",
+        phase="pull-request",
+        repo_commit=_PR_SHA,
+    )
+
+    issues.open.assert_awaited_once()
+    issues.comment.assert_not_awaited()
+    assert await _streaks(db_session) == [
+        ("conformance", f"{REPO}/{DET}/DOC-004", 1, False)
+    ]
+
+
+@pytest.mark.parametrize("phase", ["pre-release", "post-release"])
+@pytest.mark.asyncio
+async def test_a_release_finding_is_still_observed(
+    client: AsyncClient, db_session: AsyncSession, issues, phase: str
+) -> None:
+    await _post(client, severity="WARN", phase=phase, repo_commit=_PR_SHA)
+
+    issues.open.assert_awaited_once()
+    assert await _streaks(db_session) == [
+        ("conformance", f"{REPO}/{DET}/DOC-004", 1, False)
+    ]

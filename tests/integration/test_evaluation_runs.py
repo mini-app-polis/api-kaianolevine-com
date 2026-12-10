@@ -113,7 +113,7 @@ async def test_an_unknown_mode_is_rejected(client) -> None:
 _SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
-@pytest.mark.parametrize("phase", ["pre-release", "post-release"])
+@pytest.mark.parametrize("phase", ["pre-release", "post-release", "pull-request"])
 async def test_a_sha_and_phase_are_passed_through(client, monkeypatch, phase) -> None:
     """CI names the commit it built and where in the release it stands."""
     _configured(monkeypatch)
@@ -159,6 +159,9 @@ async def test_a_request_without_sha_or_phase_is_unchanged(client, monkeypatch) 
         # A pre-release commit has no tag yet, so only its sha says what
         # was graded.
         {"phase": "pre-release"},
+        # Nor does a pull request's commit, which may be on no branch but
+        # its own.
+        {"phase": "pull-request"},
         {"phase": "mid-release", "sha": _SHA},
         {"sha": "not-a-sha"},
         {"sha": "abc12"},
@@ -232,6 +235,37 @@ async def test_enqueue_carries_the_sha_and_phase(monkeypatch) -> None:
         "mode": "deterministic",
         "sha": _SHA,
         "phase": "pre-release",
+    }
+
+
+async def test_a_pull_request_commit_on_any_branch_is_enqueued(
+    client, monkeypatch
+) -> None:
+    """The ref is the pull request's branch; the sha is what is read."""
+    _settings(monkeypatch)
+    sqs = _sqs("m-7")
+
+    with patch.object(job_queue.boto3, "client", return_value=sqs):
+        response = await client.post(
+            "/v1/evaluations/runs",
+            json={
+                "repo": "watcher-cog",
+                "ref": "feature/new-check",
+                "sha": _SHA,
+                "phase": "pull-request",
+            },
+        )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["data"]["phase"] == "pull-request"
+    body = json.loads(sqs.send_message.call_args.kwargs["MessageBody"])
+    assert body["payload"] == {
+        "repo": "watcher-cog",
+        "ref": "feature/new-check",
+        "org": "mini-app-polis",
+        "mode": "deterministic",
+        "sha": _SHA,
+        "phase": "pull-request",
     }
 
 
