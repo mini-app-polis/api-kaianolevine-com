@@ -1,3 +1,10 @@
+# [2.105.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.7...v2.105.0) (2026-12-10)
+
+
+### Features
+
+* **evaluations:** accept pull-request evaluations and keep their findings off main ([c1c28e6](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c1c28e6b3d48940821878296e31d1920b64a6f7a))
+
 ## [2.104.7](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.104.6...v2.104.7) (2026-12-10)
 
 
