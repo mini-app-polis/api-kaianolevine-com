@@ -1929,9 +1929,15 @@ class StandardsCatalogItem(BaseModel):
 
 # ── Evaluation trigger schemas ────────────────────────────────────────────────
 
-#: Where in a release an evaluation sits: the commit about to be released, or
-#: the release just published.
-EvaluationPhase = Literal["pre-release", "post-release"]
+#: Where an evaluation sits: the commit about to be released, the release
+#: just published, or a commit a pull request proposes. A pull-request
+#: evaluation grades a commit that is not on main, so its findings describe
+#: that commit only, never the repository as it stands.
+EvaluationPhase = Literal["pre-release", "post-release", "pull-request"]
+
+#: The phase whose findings stay out of the repository's current findings,
+#: Pipeline Health and the conformance signals.
+PULL_REQUEST_PHASE = "pull-request"
 
 
 class EvaluationFindingCreate(PipelineEvaluationCreate):
@@ -1946,7 +1952,7 @@ class EvaluationFindingCreate(PipelineEvaluationCreate):
         default=None,
         description=(
             "pre-release or post-release when the release path asked for the "
-            "evaluation; null otherwise."
+            "evaluation, pull-request when a pull request did; null otherwise."
         ),
     )
 
@@ -2010,14 +2016,18 @@ class EvaluationRunRequest(BaseModel):
             "Where in the release this evaluation sits. Recorded on every "
             "finding. A pre-release evaluation must name its `sha`: the "
             "commit has no release tag yet, so nothing else says what was "
-            "graded."
+            "graded. A pull-request evaluation must name its `sha` too, a "
+            "commit on any branch of the repository; its findings are kept "
+            "out of the repository's current findings, Pipeline Health, "
+            "failing streaks, Discord and GitHub Issues, and are read "
+            "through the outcome endpoint."
         ),
     )
 
     @model_validator(mode="after")
     def _pre_release_names_its_commit(self) -> EvaluationRunRequest:
-        if self.phase == "pre-release" and not self.sha:
-            raise ValueError("a pre-release evaluation must name its sha")
+        if self.phase in ("pre-release", PULL_REQUEST_PHASE) and not self.sha:
+            raise ValueError(f"a {self.phase} evaluation must name its sha")
         return self
 
 

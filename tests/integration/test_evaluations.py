@@ -1128,6 +1128,7 @@ async def test_other_commits_phases_repos_and_engines_are_not_counted(client) ->
     others = [
         {"repo_commit": "f" * 40},
         {"phase": "post-release"},
+        {"phase": "pull-request"},
         {"phase": None},
         {"repo": "deejay-cog"},
         {"source": "conformance_check"},
@@ -1153,3 +1154,123 @@ async def test_an_outcome_needs_a_commit_and_a_known_phase(client) -> None:
         "/v1/evaluations/runs/outcome", params={"repo": "watcher-cog"}
     )
     assert missing.status_code == 422
+
+
+# ── a pull request's commit: graded, answered for, kept off main ─────────
+
+
+def _proposed(**overrides) -> dict:
+    """A finding of a pull-request evaluation of _SHA."""
+    return _graded(
+        **{"phase": "pull-request", "run_id": "deterministic-7.0.0-pr0001", **overrides}
+    )
+
+
+async def test_a_pull_request_finding_records_its_phase(client, db_session) -> None:
+    res = await client.post("/v1/evaluations", json=_proposed())
+
+    assert res.status_code == 200, res.text
+    assert await _stored(db_session, res.json()["data"]["id"]) == (
+        "pull-request",
+        _SHA,
+        None,
+    )
+
+
+async def test_the_outcome_answers_for_a_pull_request(client) -> None:
+    """As it does for pre-release: the newest run of the commit, counted."""
+    await client.post(
+        "/v1/evaluations", json=_proposed(severity="WARN", violation_id="CD-031")
+    )
+    await client.post("/v1/evaluations", json=_proposed())
+    # A pre-release evaluation of the same commit is a different answer.
+    await client.post("/v1/evaluations", json=_clean())
+
+    data = (await _outcome(client, phase="pull-request")).json()["data"]
+
+    assert data["phase"] == "pull-request"
+    assert data["state"] == "running"
+    assert data["run_id"] == "deterministic-7.0.0-pr0001"
+    assert data["counts"]["ERROR"] == 1
+    assert data["counts"]["WARN"] == 1
+    assert data["counts"]["SUCCESS"] == 0
+    assert [f["severity"] for f in data["findings"]] == ["ERROR", "WARN"]
+
+
+async def test_a_clean_pull_request_evaluation_is_complete(client) -> None:
+    await client.post(
+        "/v1/evaluations", json=_clean(phase="pull-request", run_id="pr-run")
+    )
+
+    data = (await _outcome(client, phase="pull-request")).json()["data"]
+
+    assert data["state"] == "complete"
+    assert data["counts"]["SUCCESS"] == 1
+
+
+async def _current(client) -> tuple[list[tuple], list[tuple]]:
+    """What GET /v1/evaluations and its summary say about the fleet."""
+    listed = (await client.get("/v1/evaluations", params={"limit": 500})).json()
+    summary = (await client.get("/v1/evaluations/summary")).json()
+    findings = sorted(
+        (row["repo"], row["run_id"], row["violation_id"], row["severity"])
+        for row in listed["data"]
+    )
+    dimensions = sorted(
+        (row["dimension"], row["error_count"], row["warn_count"], row["info_count"])
+        for row in summary["data"]
+    )
+    return findings, dimensions
+
+
+async def test_a_pull_request_evaluation_changes_no_current_findings(
+    client, db_session
+) -> None:
+    """GET /v1/evaluations and the summary are each repository on main,
+    which Pipeline Health reads. A newer pull-request run replaces neither
+    its run nor its counts."""
+    await client.post("/v1/evaluations", json=_finding(severity="WARN"))
+    await db_session.execute(
+        text("UPDATE pipeline_evaluations SET evaluated_at = now() - interval '1 hour'")
+    )
+    await db_session.commit()
+    before = await _current(client)
+
+    # Newer, the same repo and source, both an ERROR and a clean close.
+    await client.post("/v1/evaluations", json=_proposed())
+    await client.post(
+        "/v1/evaluations",
+        json=_clean(phase="pull-request", run_id="deterministic-7.0.0-pr0002"),
+    )
+    # And a repository only a pull request has graded.
+    await client.post("/v1/evaluations", json=_proposed(repo="new-cog"))
+
+    assert await _current(client) == before
+    assert before[0] == [
+        ("watcher-cog", "deterministic-7.0.0-abc123", "CD-026", "WARN")
+    ]
+    filtered = await client.get(
+        "/v1/evaluations", params={"repo": "watcher-cog,new-cog"}
+    )
+    assert filtered.json()["meta"]["total"] == 1
+
+
+async def test_pre_and_post_release_still_replace_the_current_run(
+    client, db_session
+) -> None:
+    """Only pull-request rows are held back: a release's rows are main's."""
+    await client.post("/v1/evaluations", json=_finding(severity="WARN"))
+    await db_session.execute(
+        text("UPDATE pipeline_evaluations SET evaluated_at = now() - interval '1 hour'")
+    )
+    await db_session.commit()
+    await client.post(
+        "/v1/evaluations",
+        json=_graded(run_id="deterministic-7.0.0-rel001", violation_id="CD-031"),
+    )
+
+    findings, _ = await _current(client)
+
+    assert findings == [
+        ("watcher-cog", "deterministic-7.0.0-rel001", "CD-031", "ERROR")
+    ]
