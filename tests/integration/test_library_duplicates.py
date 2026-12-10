@@ -9,13 +9,16 @@ trashed through its group.
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kaianolevine_api.models import CatalogAlias, CatalogRevision
 from kaianolevine_api.models import LibraryFile as DbLibraryFile
 from kaianolevine_api.models import TrackCatalog as DbCatalog
+from kaianolevine_api.services import discord, discord_outbox
 
 FILES = "/v1/catalog/library/files"
 ENTRIES = "/v1/catalog/library/entries"
@@ -68,6 +71,21 @@ async def _open(client) -> list[dict]:
     response = await client.get(DUPLICATES)
     assert response.status_code == 200, response.text
     return response.json()["data"]
+
+
+@pytest.fixture
+def warnings(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The messages sent to the errors channel; every other send succeeds
+    untouched by Discord."""
+    sent: list[dict[str, Any]] = []
+
+    async def deliver(session, settings, *, payload, channel, **kwargs):
+        if channel == discord.CHANNEL_ERRORS:
+            sent.append({"payload": payload, **kwargs})
+        return discord.Outcome.SENT
+
+    monkeypatch.setattr(discord_outbox, "deliver_message", deliver)
+    return sent
 
 
 # ── Reporting and listing ─────────────────────────────────────────────────
@@ -134,6 +152,74 @@ async def test_another_roots_groups_are_left_alone(client) -> None:
     await _report(client, _group("k9", "z1", "z2"), root="root-2")
 
     assert {g["key"] for g in await _open(client)} == {"k1", "k9"}
+
+
+async def test_an_unchanged_report_warns_the_errors_channel(client, warnings) -> None:
+    groups = (
+        _group("k1", "a1", "a2", kept=("a2",)),
+        _group("k2", "b1", "b2", reasons=["same_catalog_id"]),
+    )
+    await _report(client, *groups)
+    assert warnings == []
+    before = await _open(client)
+
+    again = await _report(client, *groups)
+
+    # Taken as before: the same answer, the same groups.
+    assert again == {"open_groups": 2, "added": 0, "dropped": 0}
+    assert {g["id"] for g in await _open(client)} == {g["id"] for g in before}
+    [warning] = warnings
+    text = warning["payload"]["content"]
+    assert "dev-owner" in text
+    assert "root-1" in text
+    assert "unchanged" in text
+    assert warning["caller"] == "dev-owner"
+
+
+async def test_a_report_that_changes_anything_sends_no_warning(
+    client, warnings
+) -> None:
+    await _report(client, _group("k1", "a1", "a2"), _group("k2", "b1", "b2"))
+
+    # A file added, a group dropped, a reason changed, a file's values changed.
+    await _report(client, _group("k1", "a1", "a2", "a3"), _group("k2", "b1", "b2"))
+    await _report(client, _group("k1", "a1", "a2", "a3"))
+    await _report(client, _group("k1", "a1", "a2", "a3", reasons=["same_isrc"]))
+    await _report(
+        client, _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_isrc"])
+    )
+    await _report(
+        client,
+        _group("k1", "a1", "a2", "a3", kept=("a3",), reasons=["same_isrc"]),
+        _group("k3", "c1", "c2"),
+    )
+
+    assert warnings == []
+
+
+async def test_a_report_of_nothing_for_a_root_with_nothing_sends_no_warning(
+    client, warnings
+) -> None:
+    await _report(client)
+    await _report(client)
+
+    assert warnings == []
+
+
+async def test_a_failed_warning_does_not_fail_the_report(
+    client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(session, settings, *, channel, **kwargs):
+        if channel == discord.CHANNEL_ERRORS:
+            raise RuntimeError("discord is down")
+        return discord.Outcome.SENT
+
+    monkeypatch.setattr(discord_outbox, "deliver_message", refuse)
+    await _report(client, _group("k1", "a1", "a2"))
+
+    again = await _report(client, _group("k1", "a1", "a2"))
+
+    assert again == {"open_groups": 1, "added": 0, "dropped": 0}
 
 
 async def test_a_report_with_too_few_files_is_refused(client) -> None:

@@ -20,21 +20,30 @@ a keeper and the files to trash, is still taken. Nothing is deleted here;
 deejay-cog's nightly run moves trash-requested files to Drive's trash. A
 file kept on purpose (a different edit or label) is trash-requested through
 its group only with ``confirm_different_edit``.
+
+A report that rewrites a root's open groups exactly as they are stored
+changes nothing, yet still writes them and so still posts a change summary.
+It is taken as before, and a warning naming the caller and the root goes to
+the errors channel, so a caller re-sending unchanged reports is seen.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Literal
+from collections.abc import Iterable
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from identity.types import Principal
+from mini_app_polis.environment import is_production
+from mini_app_polis.logger import LOG_WARNING, get_logger, with_log_prefix
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import require_scope
 from ..cleanup.fixes import FixError, make_version
 from ..cleanup.merge import Group, merge_group
+from ..config import Settings, get_settings
 from ..database import get_db_session
 from ..models import LibraryDuplicateGroup as DbGroup
 from ..models import LibraryDuplicateMember as DbMember
@@ -52,11 +61,65 @@ from ..schemas import (
     api_error,
     success_envelope,
 )
+from ..services import discord, discord_outbox
 from ..services.display import load_rules, render
+
+logger = get_logger()
 
 router = APIRouter()
 
 DUPLICATES = "/catalog/library/duplicates"
+
+#: One open group as stored: its reasons, and each file with the values the
+#: report sends for it.
+Snapshot = tuple[tuple[str, ...], frozenset[tuple[str, bool, str | None, int | None]]]
+
+
+def snapshot(reasons: Iterable[str], members: Iterable[Any]) -> Snapshot:
+    """A group's reasons and files, comparable with another's. ``members``
+    are anything with a member's columns as attributes."""
+    return (
+        tuple(reasons),
+        frozenset(
+            (m.drive_file_id, bool(m.kept_on_purpose), m.why_kept, m.bitrate_kbps)
+            for m in members
+        ),
+    )
+
+
+def unchanged(before: dict[str, Snapshot], after: dict[str, Snapshot]) -> bool:
+    """Whether a report kept exactly the open groups the root had: the same
+    keys, reasons and files, none added or dropped. A root with no open
+    groups before or after is not counted: nothing was rewritten."""
+    return bool(before) and before == after
+
+
+async def _warn_unchanged(
+    session: AsyncSession, settings: Settings, caller: str, root: str, groups: int
+) -> None:
+    """Tell the errors channel a report rewrote a root's groups unchanged.
+
+    Production only, as faults are. Never raises: the warning is not the
+    report.
+    """
+    message = (
+        f"Duplicate report from {caller} for library root {root} rewrote "
+        f"{groups} unchanged open group(s)"
+    )
+    logger.warning(with_log_prefix(LOG_WARNING, message))
+    if not is_production():
+        return
+    try:
+        await discord_outbox.deliver_message(
+            session,
+            settings,
+            payload={"content": f"{discord.environment_prefix()}{message}"},
+            channel=discord.CHANNEL_ERRORS,
+            context="duplicates-unchanged",
+            caller=caller,
+        )
+    except Exception:  # noqa: BLE001 — the warning is not the report
+        logger.exception("duplicates: could not send the unchanged-report warning")
 
 
 async def _groups_out(
@@ -155,16 +218,19 @@ async def _groups_out(
         "already marked for the trash are left out, and a group left with "
         "fewer than two files, or with only files of a group the owner "
         "already resolved under the same key, is not stored. Resolved groups "
-        "are kept. Requires catalog.library.write."
+        "are kept. A report that leaves the open groups exactly as they "
+        "were is taken the same way, and also warns the errors channel. "
+        "Requires catalog.library.write."
     ),
 )
 async def report_duplicate_groups(
     payload: DuplicateReport,
     principal: Principal = Depends(require_scope("catalog.library.write")),
     session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
 ) -> Envelope[DuplicateReportResult]:
     """Store the report's groups for its root."""
-    del principal
+    caller = principal.display_name or principal.subject
     root = payload.library_root_id
     reported = {g.key: g for g in payload.groups}
     every_id = {m.drive_file_id for g in reported.values() for m in g.files}
@@ -197,6 +263,25 @@ async def report_duplicate_groups(
         .scalars()
         .all()
     }
+    # Columns, not members: the loop below replaces the members with new
+    # rows under the same keys.
+    stored: dict[uuid.UUID, list[Any]] = {g.id: [] for g in open_groups.values()}
+    if stored:
+        for m in (
+            await session.execute(
+                select(
+                    DbMember.group_id,
+                    DbMember.drive_file_id,
+                    DbMember.kept_on_purpose,
+                    DbMember.why_kept,
+                    DbMember.bitrate_kbps,
+                ).where(DbMember.group_id.in_(stored))
+            )
+        ).all():
+            stored[m.group_id].append(m)
+    before = {key: snapshot(g.reasons, stored[g.id]) for key, g in open_groups.items()}
+    after: dict[str, Snapshot] = {}
+
     resolved: dict[str, set[str]] = {}
     for key, file_id in (
         await session.execute(
@@ -228,21 +313,25 @@ async def report_duplicate_groups(
             group.reported_at = func.now()
             await session.execute(delete(DbMember).where(DbMember.group_id == group.id))
         kept.add(key)
-        for m in members.values():
-            session.add(
-                DbMember(
-                    group_id=group.id,
-                    drive_file_id=m.drive_file_id,
-                    kept_on_purpose=m.kept_on_purpose,
-                    why_kept=m.why_kept,
-                    bitrate_kbps=m.bitrate_kbps,
-                )
+        rows = [
+            DbMember(
+                group_id=group.id,
+                drive_file_id=m.drive_file_id,
+                kept_on_purpose=m.kept_on_purpose,
+                why_kept=m.why_kept,
+                bitrate_kbps=m.bitrate_kbps,
             )
+            for m in members.values()
+        ]
+        session.add_all(rows)
+        after[key] = snapshot(report.reasons, rows)
 
     gone = [g.id for key, g in open_groups.items() if key not in kept]
     if gone:
         await session.execute(delete(DbGroup).where(DbGroup.id.in_(gone)))
     await session.commit()
+    if unchanged(before, after):
+        await _warn_unchanged(session, settings, caller, root, len(kept))
     result = DuplicateReportResult(
         open_groups=len(kept), added=added, dropped=len(gone)
     )
