@@ -946,15 +946,15 @@ testing = [
 
 [[package]]
 name = "miniapppolis-identity"
-version = "2.5.2"
+version = "2.5.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pyjwt", extra = ["crypto"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/52/56/cf6606478983478bdd3a45966e546b9198d8de2eda18ee131f1b66c20d68/miniapppolis_identity-2.5.2.tar.gz", hash = "sha256:44c114a630e6d3ac46eb80f720cae1dcd1b4d73ad7ad6687e8e4d7e35abe8037", size = 101895, upload-time = "2026-12-07T18:51:01.44Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/0a/6a33b377bd2c7e00e87cb3a53a1ad7acc744195718ad99f7d3298a9a41a2/miniapppolis_identity-2.5.3.tar.gz", hash = "sha256:8d1a29bb0a15321774c02a54fcfff3e225e1c3c17ef7e099e551606d20f77ebb", size = 99519, upload-time = "2026-12-11T03:29:12.589Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/69/32673ee72e52d041cac1a14e60975f36e16db536305a675cefbcb2bfc6fc/miniapppolis_identity-2.5.2-py3-none-any.whl", hash = "sha256:81799384f8cf7af51c9c3d751dcebd4de2b641eb9d48f0facbd92de15ec44fd6", size = 29858, upload-time = "2026-12-07T18:51:00.547Z" },
+    { url = "https://files.pythonhosted.org/packages/48/32/cbaaf8159394ae2225aee2f6f6707bbe420a4d4b6217b15430610da6a042/miniapppolis_identity-2.5.3-py3-none-any.whl", hash = "sha256:bae2c7c928f90bd448e6da4c850f441fab47a2a3642fda8f52517783b985172f", size = 29858, upload-time = "2026-12-11T03:29:11.614Z" },
 ]
 
 [package.optional-dependencies]
