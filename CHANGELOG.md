@@ -1,3 +1,10 @@
+## [2.107.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.0...v2.107.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **tasks:** describe the interaction response fields, use the shared logger, drop a history comment ([752bf95](https://github.com/mini-app-polis/api-kaianolevine-com/commit/752bf95ad75ad519ad0168aa0fe4ad2ebbba5e8a))
+
 # [2.107.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.106.0...v2.107.0) (2026-12-12)
 
 
