@@ -12,7 +12,7 @@ its source and a dot, so that is the whole check. A person who holds the
 scope is not limited.
 
 Every accepted request is recorded (services/task_requests.py), because a
-task's id no longer names its source: who asked, under which source and
+task's id names its category, not its source: who asked, under which source and
 key, and the draft as sent. task-manager-cog reports the id it minted
 (``POST /v1/tasks/requests/minted``), and the owner reads the records back
 by task id or external id (``GET /v1/tasks/requests``). A request filed
