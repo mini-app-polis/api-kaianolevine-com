@@ -10,9 +10,8 @@
 --
 -- draft is the request exactly as the caller sent it. principal is the
 -- caller's subject: a machine's name, a person's subject, or discord:<user
--- id> for a request filed from Discord. A Discord request also keeps its
--- interaction token, which edits the channel's reply once the id is known;
--- discord_token is cleared when that edit is made (the token is good for 15 minutes).
+-- id> for a request filed from Discord. A Discord interaction's token is
+-- never stored: the API holds it in memory until the id is reported.
 --
 -- tasks.requests.mint
 --   held by task-minter (task-manager-cog) → may report a request's minted id
@@ -28,8 +27,7 @@ CREATE TABLE IF NOT EXISTS task_requests (
   draft                  JSONB       NOT NULL,
   task_id                TEXT,
   task_gid               TEXT,
-  minted_at              TIMESTAMPTZ,
-  discord_token          TEXT
+  minted_at              TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS ix_task_requests_external_id ON task_requests (external_id);

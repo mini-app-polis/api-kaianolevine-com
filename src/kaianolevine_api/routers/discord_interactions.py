@@ -12,7 +12,6 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
@@ -34,13 +33,15 @@ router = APIRouter()
         "the owner uses it in the task channel. Intentionally public: "
         "Discord's request signature gates it, not a bearer token."
     ),
+    response_model=interactions.InteractionResponse,
+    response_model_exclude_none=True,
     include_in_schema=False,
 )
 async def discord_interactions(
     request: Request,
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_db_session),
-) -> JSONResponse:
+) -> interactions.InteractionResponse:
     """Verify one interaction, then answer it."""
     raw_body = await request.body()
     public_key = (settings.DISCORD_PUBLIC_KEY or "").strip()
@@ -62,20 +63,26 @@ async def discord_interactions(
         raise api_error(400, "parse_error", "Body is not a JSON object")
 
     if interaction.get("type") == interactions.PING:
-        return JSONResponse({"type": interactions.PONG})
+        return interactions.InteractionResponse.model_validate(
+            {"type": interactions.PONG}
+        )
 
     command = interactions.read_command(interaction)
     if command is None:
-        return JSONResponse(interactions.message("Unknown command.", private=True))
+        return interactions.InteractionResponse.model_validate(
+            interactions.message("Unknown command.", private=True)
+        )
     if not interactions.allowed(command, settings):
-        return JSONResponse(
+        return interactions.InteractionResponse.model_validate(
             interactions.message(
                 "Only the board's owner can file tasks, in the task channel.",
                 private=True,
             )
         )
     if not command.text:
-        return JSONResponse(interactions.message("Nothing to file.", private=True))
+        return interactions.InteractionResponse.model_validate(
+            interactions.message("Nothing to file.", private=True)
+        )
 
     payload = interactions.task_request(command)
     earlier = await task_requests.has_request(session, payload.external_id)
@@ -86,20 +93,25 @@ async def discord_interactions(
             if earlier.task_id
             else "Already being filed."
         )
-        return JSONResponse(interactions.message(content, private=True))
+        return interactions.InteractionResponse.model_validate(
+            interactions.message(content, private=True)
+        )
 
     request_id = await task_requests.record_request(
         session,
         payload,
         principal=f"discord:{command.user_id}",
-        discord_token=command.token,
     )
+    interactions.hold_reply(payload.external_id, command.token, payload.draft.title)
     try:
         await task_dispatch.dispatch_task(payload, settings=settings)
     except task_dispatch.DispatchError as exc:
         await task_requests.forget_request(session, request_id)
+        interactions.take_reply(payload.external_id)
         job_queue.record_drop(request, exc)
-        return JSONResponse(
+        return interactions.InteractionResponse.model_validate(
             interactions.message("The task was not filed: try again.", private=True)
         )
-    return JSONResponse({"type": interactions.DEFERRED_CHANNEL_MESSAGE})
+    return interactions.InteractionResponse.model_validate(
+        {"type": interactions.DEFERRED_CHANNEL_MESSAGE}
+    )

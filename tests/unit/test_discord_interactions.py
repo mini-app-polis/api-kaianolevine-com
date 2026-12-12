@@ -264,3 +264,21 @@ def test_with_no_public_key_nothing_is_verified(
     get_settings.cache_clear()
     response = client.post("/v1/discord/interactions", **_signed({"type": 1}))
     assert response.status_code == 500
+
+
+def test_a_held_reply_is_taken_once() -> None:
+    interactions.hold_reply("discord.1", "tok-1", "Fix it")
+
+    assert interactions.take_reply("discord.1") == ("tok-1", "Fix it")
+    assert interactions.take_reply("discord.1") is None
+
+
+def test_a_reply_held_past_the_tokens_lifetime_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(interactions.time, "monotonic", lambda: clock[0])
+    interactions.hold_reply("discord.2", "tok-2", "Old")
+    clock[0] += interactions.TOKEN_LIFETIME_SECONDS + 1
+
+    assert interactions.take_reply("discord.2") is None

@@ -221,7 +221,7 @@ async def test_the_owners_task_is_filed_and_answered_later(
     assert sent.draft.title == "Fix it" and sent.draft.body == "Fix it"
     (row,) = await _rows(db_session, "discord.9001")
     assert row["principal"] == f"discord:{OWNER}"
-    assert row["discord_token"] == "tok-9001"
+    assert "discord_token" not in row
 
 
 async def test_the_reply_names_the_task_once_its_id_is_minted(
@@ -242,8 +242,6 @@ async def test_the_reply_names_the_task_once_its_id_is_minted(
         "task_id": "UNK-00001",
         "title": "Fix it",
     }
-    (row,) = await _rows(db_session, "discord.9001")
-    assert row["discord_token"] is None
 
 
 async def test_a_retried_interaction_files_nothing_new(

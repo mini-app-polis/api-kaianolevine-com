@@ -16,12 +16,17 @@ else is told no, privately, and nothing is filed.
 The task's id is minted later, by task-manager-cog, so the answer is
 deferred ("thinking…"), and the reply is edited to name the task when the
 id is reported (``POST /v1/tasks/requests/minted``), through the
-interaction's token, which Discord honours for 15 minutes.
+interaction's token, which Discord honours for 15 minutes. The token is a
+credential, so it is never stored: it is held in this process's memory until
+the id comes back or its 15 minutes are up. The API runs one replica; a
+restart in between leaves the reply unedited, and the task is filed all the
+same.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,6 +35,7 @@ from annotated_types import MaxLen
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mini_app_polis.api.contract import TaskCreateRequest, TaskDraft
+from pydantic import BaseModel
 
 from ..config import Settings
 
@@ -140,6 +146,36 @@ def message(content: str, *, private: bool = False) -> dict[str, Any]:
     if private:
         data["flags"] = EPHEMERAL
     return {"type": CHANNEL_MESSAGE, "data": data}
+
+
+class InteractionResponse(BaseModel):
+    """Discord's own interaction response: a type, and a message for some."""
+
+    type: int
+    data: dict[str, Any] | None = None
+
+
+#: How long Discord honours an interaction's token.
+TOKEN_LIFETIME_SECONDS = 15 * 60
+
+#: Replies waiting for their task's id: external_id → (token, title, expiry).
+_waiting: dict[str, tuple[str, str, float]] = {}
+
+
+def hold_reply(external_id: str, token: str, title: str) -> None:
+    """Keep a deferred reply's token in memory until its task's id is known."""
+    now = time.monotonic()
+    for key in [k for k, (_, _, until) in _waiting.items() if until <= now]:
+        del _waiting[key]
+    _waiting[external_id] = (token, title, now + TOKEN_LIFETIME_SECONDS)
+
+
+def take_reply(external_id: str) -> tuple[str, str] | None:
+    """The waiting reply's token and title, once; None if none or expired."""
+    held = _waiting.pop(external_id, None)
+    if held is None or held[2] <= time.monotonic():
+        return None
+    return held[0], held[1]
 
 
 def filed_text(task_id: str, title: str) -> str:

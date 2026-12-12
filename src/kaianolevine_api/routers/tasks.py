@@ -226,11 +226,12 @@ async def record_task_minted(
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[TaskRequestMintedResult]:
     """Give the key's requests their id; edit any Discord reply waiting on it."""
-    updated, replies = await task_requests.mark_minted(session, payload)
-    settings = get_settings()
-    for reply in replies:
+    updated = await task_requests.mark_minted(session, payload)
+    waiting = discord_interactions.take_reply(payload.external_id)
+    if waiting is not None:
+        token, title = waiting
         await discord_interactions.announce_filed(
-            settings, token=reply.token, task_id=payload.task_id, title=reply.title
+            get_settings(), token=token, task_id=payload.task_id, title=title
         )
     data = TaskRequestMintedResult(updated=updated)
     return success_envelope(data, count=1, total=1)

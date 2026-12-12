@@ -7,15 +7,13 @@ minted once the task exists, and every request for that key gets it, so a
 retried request reads the same as the first. See
 ``mini_app_polis.api.contract.tasks`` for the fields.
 
-A Discord request also keeps the interaction's token until the id is known:
-the channel's reply is edited through it (routers/discord_interactions.py), and it is
-cleared once used.
+No credential is kept here: a Discord interaction's token stays in the API's
+memory until the id is known (services/discord_interactions.py).
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, text
@@ -27,14 +25,6 @@ _SERVED = (
     "id, source, external_id, principal, received_at, draft, task_id, "
     "task_gid, minted_at"
 )
-
-
-@dataclass(frozen=True)
-class PendingReply:
-    """A Discord reply still waiting for its task's id."""
-
-    token: str
-    title: str
 
 
 def _record(row: Any) -> TaskRequestRecord:
@@ -50,7 +40,6 @@ async def record_request(
     *,
     principal: str,
     raw: dict[str, Any] | None = None,
-    discord_token: str | None = None,
 ) -> int:
     """Record one request, committed, and return its row id.
 
@@ -62,9 +51,8 @@ async def record_request(
         text(
             """
             INSERT INTO task_requests
-              (source, external_id, principal, draft, discord_token)
-            VALUES (:source, :external_id, :principal, CAST(:draft AS JSONB),
-                    :discord_token)
+              (source, external_id, principal, draft)
+            VALUES (:source, :external_id, :principal, CAST(:draft AS JSONB))
             RETURNING id
             """
         ),
@@ -73,7 +61,6 @@ async def record_request(
             "external_id": request.external_id,
             "principal": principal,
             "draft": json.dumps(draft),
-            "discord_token": discord_token,
         },
     )
     request_id = int(row.scalar_one())
@@ -89,13 +76,10 @@ async def forget_request(session: AsyncSession, request_id: int) -> None:
     await session.commit()
 
 
-async def mark_minted(
-    session: AsyncSession, minted: TaskRequestMinted
-) -> tuple[int, list[PendingReply]]:
+async def mark_minted(session: AsyncSession, minted: TaskRequestMinted) -> int:
     """Give every request for the key its task's id. Safe to repeat.
 
-    Returns how many requests carry the id now, and the Discord replies
-    still to edit, whose tokens are cleared here so each is used once.
+    Returns how many requests carry the id now.
     """
     # An UPDATE's result is a CursorResult; execute() is typed as the base
     # Result, which has no rowcount.
@@ -114,30 +98,8 @@ async def mark_minted(
             minted.model_dump(),
         ),
     )
-    pending = await session.execute(
-        text(
-            """
-            UPDATE task_requests AS t
-            SET discord_token = NULL
-            FROM (
-                SELECT id, discord_token AS token
-                FROM task_requests
-                WHERE external_id = :external_id AND discord_token IS NOT NULL
-                FOR UPDATE
-            ) AS waiting
-            WHERE t.id = waiting.id
-            RETURNING waiting.token, t.draft
-            """
-        ),
-        {"external_id": minted.external_id},
-    )
-    replies = []
-    for token, draft in pending.all():
-        body = json.loads(draft) if isinstance(draft, str) else draft
-        title = str(((body or {}).get("draft") or {}).get("title") or "")
-        replies.append(PendingReply(token=token, title=title))
     await session.commit()
-    return int(updated.rowcount or 0), replies
+    return int(updated.rowcount or 0)
 
 
 async def has_request(
