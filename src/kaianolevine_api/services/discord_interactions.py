@@ -25,7 +25,6 @@ same.
 
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -35,11 +34,12 @@ from annotated_types import MaxLen
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mini_app_polis.api.contract import TaskCreateRequest, TaskDraft
-from pydantic import BaseModel
+from mini_app_polis.logger import get_logger
+from pydantic import BaseModel, Field
 
 from ..config import Settings
 
-log = logging.getLogger(__name__)
+log = get_logger()
 
 DISCORD_API = "https://discord.com/api/v10"
 
@@ -151,8 +151,10 @@ def message(content: str, *, private: bool = False) -> dict[str, Any]:
 class InteractionResponse(BaseModel):
     """Discord's own interaction response: a type, and a message for some."""
 
-    type: int
-    data: dict[str, Any] | None = None
+    type: int = Field(description="Discord's interaction response type.")
+    data: dict[str, Any] | None = Field(
+        default=None, description="The message, for a response that carries one."
+    )
 
 
 #: How long Discord honours an interaction's token.
