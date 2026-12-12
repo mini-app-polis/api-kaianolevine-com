@@ -194,6 +194,16 @@ class Settings(BaseSettings):
     # webhooks reach POST /v1/webhooks/sentry (services.sentry_signals).
     # Unset means every delivery is rejected.
     SENTRY_WEBHOOK_SECRET: str | None = None
+    # ── Discord /task (routers/discord.py) ─────────────────────────────
+    # The Discord application's public key (hex), which verifies every
+    # interaction Discord posts. Unset means every interaction is refused.
+    DISCORD_PUBLIC_KEY: str | None = None
+    # The application's id, to edit a deferred reply through its token.
+    DISCORD_APPLICATION_ID: str | None = None
+    # Only this Discord user, in this channel, may file tasks with /task.
+    # Either unset means no one may.
+    DISCORD_OWNER_USER_ID: str | None = None
+    DISCORD_TASK_CHANNEL_ID: str | None = None
     # A Sentry auth token with event:read. It reads a new issue's latest
     # event for its service and environment tags, which the issue webhook
     # does not carry. Unset, they are read only where the payload holds

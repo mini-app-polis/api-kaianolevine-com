@@ -31,7 +31,7 @@ Route groups:
 - `/v1/evaluations`, `/v1/evaluations/summary` — pipeline evaluation findings
 - `/v1/evaluations/runs`, `/v1/evaluations/introspection`, `/v1/evaluations/fleet` — enqueue evaluator-cog jobs (SQS)
 - `/v1/deejay/runs`, `/v1/transcription/runs` — enqueue deejay-cog / transcription-cog jobs (SQS); every `library-*` deejay mode goes to the library worker's own queue (`deejay-library`) and `new-music` to the intake worker's (`deejay-intake`), so neither a library run nor a large new-music batch holds up sets or live-play ingest
-- `/v1/tasks`, `/v1/tasks/updates`, `/v1/tasks/sweeps` — enqueue a task request / a comment and move to Review on a task the caller asked for / a sweep of the board for task-manager-cog (SQS; an optional `{"refine": true, "agents": true}` body makes that sweep refine and dispatch agents whatever the time of day, every switch and cap still applying); `/v1/tasks/refinings/*`, `/v1/tasks/agent-runs/*` — its refining and agent-run records; `GET /v1/tasks/refinings/return-rate?days=30` — how often a task moved to Ready came back out (returned ÷ moved over the window, counted from migration 083 at the earliest); `POST /v1/tasks/refinings/budget-spent` — task-refiner-cog reports a run the spent budget stopped, served on each refining record as `budget_spent_fingerprint` and cleared by a won claim for the same content
+- `/v1/tasks`, `/v1/tasks/updates`, `/v1/tasks/sweeps` — enqueue a task request / a comment and move to Review on a task the caller asked for / a sweep of the board for task-manager-cog (SQS; an optional `{"refine": true, "agents": true}` body makes that sweep refine and dispatch agents whatever the time of day, every switch and cap still applying); `POST /v1/tasks/requests/minted`, `GET /v1/tasks/requests?task_id=…|external_id=…` — every accepted task request is recorded (source, external_id, who asked, when, the draft as sent), task-manager-cog reports the id it minted for it, and the owner reads the record back, since a task's id no longer names its source; `/v1/tasks/refinings/*`, `/v1/tasks/agent-runs/*` — its refining and agent-run records; `GET /v1/tasks/refinings/return-rate?days=30` — how often a task moved to Ready came back out (returned ÷ moved over the window, counted from migration 083 at the earliest); `POST /v1/tasks/refinings/budget-spent` — task-refiner-cog reports a run the spent budget stopped, served on each refining record as `budget_spent_fingerprint` and cleared by a won claim for the same content
 - `/v1/secrets/rotation-events` — the record of secret rotations: rotator-cog (and the owner's hand-run rotations) write one event per rotation; `latest=true` reads the newest per secret and config. No event carries a secret value
 - `/v1/secrets/changes` — secret names Doppler reported changed, per config, oldest first; the rotator's sweep compares them with the rotation record. Names only
 - `/v1/secrets/rotations` — ask rotator-cog to rotate one secret now (SQS, rotator-jobs.fifo; admin only, production only, with `config` naming the Doppler config)
@@ -51,6 +51,7 @@ Route groups:
 - `/v1/ingest` — set ingestion endpoint
 - `/v1/webhooks/github` — GitHub org webhook; filters deliveries by event, action and branch before forwarding to Discord (signature-verified)
 - `/v1/webhooks/doppler` — Doppler `config.secrets.update` webhook; stores the changed secret names, never values (signature-verified)
+- `/v1/discord/interactions` — Discord's interactions endpoint for the owner's `/task` command: files the typed text as a task (source `discord`, key `discord.<interaction id>`, no model call), answers "thinking…", and edits the reply to name the task once its id is minted. Only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID`; signature-verified
 - `/v1/webhooks/sentry` — Sentry internal-integration issue webhook; opens, reopens and closes one GitHub Issue per production Sentry issue (signature-verified)
 - `/v1/notify` — ad-hoc Discord notifications for cogs and scripts
 - `/v1/contact` — public contact form (CORS + Turnstile gated)
@@ -399,6 +400,11 @@ Required environment variables:
 - `INFRA_APPLY_API_KEY` — optional; the `infra-apply` machine's key, used
   by the infra apply job to file a task (`POST /v1/tasks` under the
   `infra-apply` source). It holds only the `task-filer` role.
+- `DISCORD_PUBLIC_KEY`, `DISCORD_APPLICATION_ID`, `DISCORD_OWNER_USER_ID`,
+  `DISCORD_TASK_CHANNEL_ID` — optional; the Discord application behind
+  `/task`. The command itself is registered once, by a person, with
+  `scripts/register_discord_commands.py` under the `owner-session`
+  Doppler project, which holds `DISCORD_BOT_TOKEN` (never the service's).
 
 Every variable the service reads, auth's included, is listed with whether it
 is required in [`.env.example`](.env.example); defaults are in
@@ -443,6 +449,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `POST /v1/webhooks/github` | GitHub org webhook. Gated by `X-Hub-Signature-256` over the raw body — the only credential GitHub can present — not by a bearer token. Signed with `GITHUB_WEBHOOK_SECRET`, or `GITHUB_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. |
 | `POST /v1/webhooks/doppler` | Doppler's secrets.update webhook. Gated by `X-Doppler-Signature` over the raw body, signed with `DOPPLER_WEBHOOK_SECRET`, or `DOPPLER_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. Stores names only. |
 | `POST /v1/webhooks/sentry` | Sentry's issue webhook, from the internal integration. Gated by `Sentry-Hook-Signature` (hex HMAC-SHA256 over the raw body) with the integration's client secret, `SENTRY_WEBHOOK_SECRET`. Reads each new issue's latest event with `SENTRY_API_TOKEN` where set. |
+| `POST /v1/discord/interactions` | Discord's interactions endpoint for `/task`. Gated by `X-Signature-Ed25519` (Ed25519 over `X-Signature-Timestamp` and the raw body) with `DISCORD_PUBLIC_KEY`, the only credential Discord presents; only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID` may file a task. |
 | `GET /health`, `GET /version`, `GET /` | Platform endpoints. `/` redirects to `/docs`. |
 
 Client parity is maintained with `mini_app_polis.api.KaianoApiClient`,

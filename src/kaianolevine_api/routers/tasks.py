@@ -8,8 +8,16 @@ same caller comment on a task it asked for and move it to Review.
 
 A machine may only ask for, and update, tasks under the sources it owns
 (``task_sources`` in identity_registry.py). A task's external_id starts with
-its source and a dot, so that is the whole check: the API keeps no record of
-who asked for which task. A person who holds the scope is not limited.
+its source and a dot, so that is the whole check. A person who holds the
+scope is not limited.
+
+Every accepted request is recorded (services/task_requests.py), because a
+task's id no longer names its source: who asked, under which source and
+key, and the draft as sent. task-manager-cog reports the id it minted
+(``POST /v1/tasks/requests/minted``), and the owner reads the records back
+by task id or external id (``GET /v1/tasks/requests``). A request filed
+from Discord (routers/discord_interactions.py) is recorded the same way, and its reply in
+the channel is edited to name the task once the id is reported.
 
 The ``/v1/tasks/refinings`` routes are task-manager-cog's memory between
 sweeps of the board, the month's paid refining, the hand-offs between
@@ -67,6 +75,9 @@ from ..schemas import (
     RefiningSpend,
     TaskCreateAccepted,
     TaskCreateRequest,
+    TaskRequestMinted,
+    TaskRequestMintedResult,
+    TaskRequestRecord,
     TaskSweepAccepted,
     TaskSweepRequest,
     TaskUpdateAccepted,
@@ -77,10 +88,12 @@ from ..schemas import (
 from ..services import (
     agent_dispatch,
     agent_runs,
+    discord_interactions,
     job_queue,
     refining_dispatch,
     refinings,
     task_dispatch,
+    task_requests,
 )
 
 router = APIRouter()
@@ -112,25 +125,34 @@ def _require_owned(principal: Principal, external_id: str) -> None:
     description=(
         "Enqueues one task request and acknowledges. The task is created "
         "afterwards, by task-manager-cog. Asking again with the same "
-        "external_id makes no second task: the cog finds the first."
+        "external_id makes no second task: the cog finds the first. Every "
+        "accepted request is recorded, readable by GET /v1/tasks/requests."
     ),
 )
 async def create_task_request(
     payload: TaskCreateRequest,
     request: Request,
     principal: Principal = Depends(require_scope("tasks.requests.create")),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[TaskCreateAccepted]:
-    """Accept one task request and put it on the queue.
+    """Record one task request and put it on the queue.
 
-    The enqueue is awaited, not backgrounded, so a dropped request is a 502
-    while the caller is still on the line, and one message in the errors
-    channel (its fault report), since a cog will not act on the 502.
+    The record is written first, so the minted id the task manager reports
+    always finds it, and removed again if the enqueue fails: only accepted
+    requests are kept. The enqueue is awaited, not backgrounded, so a
+    dropped request is a 502 while the caller is still on the line, and one
+    message in the errors channel (its fault report), since a cog will not
+    act on the 502.
     """
     _require_owned(principal, payload.external_id)
     settings = get_settings()
+    request_id = await task_requests.record_request(
+        session, payload, principal=principal.subject, raw=await request.json()
+    )
     try:
         accepted = await task_dispatch.dispatch_task(payload, settings=settings)
     except task_dispatch.DispatchError as exc:
+        await task_requests.forget_request(session, request_id)
         job_queue.record_drop(request, exc)
         raise api_error(
             502, "dispatch_failed", f"The task request was not enqueued: {exc}"
@@ -184,6 +206,61 @@ async def update_task_request(
         external_id=payload.external_id,
     )
     return success_envelope(data, count=1, total=1)
+
+
+@router.post(
+    "/tasks/requests/minted",
+    response_model=Envelope[TaskRequestMintedResult],
+    summary="Record the id task-manager-cog minted for a task request",
+    description=(
+        "Written by task-manager-cog once a request's task exists, and again "
+        "when a retry finds it already made. Every recorded request for the "
+        "external_id gets the id; sending it twice changes nothing. A request "
+        "filed from Discord has its reply in the channel edited to name the "
+        "task."
+    ),
+)
+async def record_task_minted(
+    payload: TaskRequestMinted,
+    principal: Principal = Depends(require_scope("tasks.requests.mint")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[TaskRequestMintedResult]:
+    """Give the key's requests their id; edit any Discord reply waiting on it."""
+    updated, replies = await task_requests.mark_minted(session, payload)
+    settings = get_settings()
+    for reply in replies:
+        await discord_interactions.announce_filed(
+            settings, token=reply.token, task_id=payload.task_id, title=reply.title
+        )
+    data = TaskRequestMintedResult(updated=updated)
+    return success_envelope(data, count=1, total=1)
+
+
+@router.get(
+    "/tasks/requests",
+    response_model=Envelope[list[TaskRequestRecord]],
+    summary="The recorded requests for a task",
+    description=(
+        "Every request recorded for a task id, or for an external_id, oldest "
+        "first: its source, who asked, when, and the draft as sent. Exactly "
+        "one of task_id and external_id."
+    ),
+)
+async def list_task_requests(
+    task_id: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+    external_id: Annotated[str | None, Query(min_length=1, max_length=256)] = None,
+    principal: Principal = Depends(require_scope("tasks.requests.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[list[TaskRequestRecord]]:
+    """The requests for one task, by its id or its source's key."""
+    if (task_id is None) == (external_id is None):
+        raise api_error(
+            422, "validation_error", "Give exactly one of task_id and external_id."
+        )
+    records = await task_requests.list_requests(
+        session, task_id=task_id, external_id=external_id
+    )
+    return success_envelope(records, count=len(records), total=len(records))
 
 
 @router.post(
