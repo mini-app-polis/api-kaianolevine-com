@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..schemas import TaskCreateRequest, TaskRequestMinted, TaskRequestRecord
@@ -97,17 +97,22 @@ async def mark_minted(
     Returns how many requests carry the id now, and the Discord replies
     still to edit, whose tokens are cleared here so each is used once.
     """
-    updated = await session.execute(
-        text(
-            """
+    # An UPDATE's result is a CursorResult; execute() is typed as the base
+    # Result, which has no rowcount.
+    updated = cast(
+        CursorResult[Any],
+        await session.execute(
+            text(
+                """
             UPDATE task_requests
             SET task_id = :task_id,
                 task_gid = :task_gid,
                 minted_at = COALESCE(minted_at, now())
             WHERE external_id = :external_id
             """
+            ),
+            minted.model_dump(),
         ),
-        minted.model_dump(),
     )
     pending = await session.execute(
         text(
@@ -155,6 +160,7 @@ async def list_requests(
     session: AsyncSession, *, task_id: str | None, external_id: str | None
 ) -> list[TaskRequestRecord]:
     """The requests for a task id or an external id, oldest first."""
+    params: dict[str, str | None]
     if task_id is not None:
         where, params = "task_id = :value", {"value": task_id}
     else:
