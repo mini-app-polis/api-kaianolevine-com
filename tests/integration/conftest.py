@@ -436,6 +436,7 @@ _DEV_ROLES = {
         "wcs.wiki.operate",
         "wcs.notes.author",
         "tasks.sweeps.create",
+        "tasks.requests.read",
         "secrets.rotation-events.read",
         "secrets.rotation-events.write",
         "secrets.rotations.create",
@@ -472,6 +473,7 @@ _DEV_ROLES = {
     "fault-sweeper": ["signals.faults.sweep"],
     "task-refiner": ["tasks.refinings.read", "tasks.refinings.write"],
     "agent-dispatcher": ["tasks.agent-runs.read", "tasks.agent-runs.write"],
+    "task-minter": ["tasks.requests.mint"],
     "agent-reporter": ["tasks.agent-runs.report"],
     "secrets-rotator": [
         "secrets.rotation-events.read",

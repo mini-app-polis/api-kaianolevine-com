@@ -159,7 +159,7 @@ async def test_a_dropped_request_is_a_502_not_a_202(client, monkeypatch) -> None
     [
         {},
         # A source this API does not know.
-        {**VOICENOTE, "source": "discord", "external_id": "discord.1"},
+        {**VOICENOTE, "source": "slack", "external_id": "slack.1"},
         # The key must carry its source.
         {**VOICENOTE, "external_id": "file-1"},
         # Voice-note ids are minted by the task manager.

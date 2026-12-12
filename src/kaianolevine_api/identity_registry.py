@@ -213,7 +213,8 @@ MACHINES: tuple[Machine, ...] = (
     # task-manager-cog is the one writer to the task board, which is Asana,
     # reached with its own token. Through this API it writes run reports,
     # keeps its refining records between sweeps, and records the agent runs
-    # it dispatches. It asks for no tasks itself, so it does not hold
+    # it dispatches, and reports the id it minted for each task request. It
+    # asks for no tasks itself, so it does not hold
     # task-requester.
     Machine(
         name="task-manager-cog",
@@ -222,13 +223,15 @@ MACHINES: tuple[Machine, ...] = (
             "notifier",
             "task-refiner",
             "agent-dispatcher",
+            "task-minter",
         ),
         notes=(
             "POST /v1/evaluations, /v1/notify (run reports); GET and POST "
             "/v1/tasks/refinings (refining records); POST "
             "/v1/tasks/refinings/jobs (sending a task for refining); GET and "
             "POST /v1/tasks/agent-runs, GET /v1/tasks/agent-runs/spend, POST "
-            "/v1/tasks/agent-runs/failures (agent runs)."
+            "/v1/tasks/agent-runs/failures (agent runs); POST "
+            "/v1/tasks/requests/minted (the id minted for a task request)."
         ),
     ),
     # task-agent is the agent's GitHub Actions workflow. Its key is an org
