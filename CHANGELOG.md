@@ -1,3 +1,19 @@
+# [2.107.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.106.0...v2.107.0) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.17.4 ([e8117e2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/e8117e232b2b750b6c5e35d0d31e46fb9b7cd3ba))
+* **deps:** bump miniapppolis-common-utils to 9.17.5 ([f1a129d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f1a129dacf2dcc4e25f448960306ed3a198b853d))
+* **deps:** bump miniapppolis-identity to 2.5.3 ([671fc9d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/671fc9d24ed40a4708b5ecfd3f20253c9d2429d0))
+* **tasks:** hold the Discord interaction token in memory, never in the database, and type the interactions route ([c650b1b](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c650b1b8092f28acebcbc35656c43177a9335506))
+* **tasks:** type the request-log queries for mypy ([b418155](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b41815590e798f3823219c8c7efb92033b5cdb7c))
+
+
+### Features
+
+* **tasks:** record task requests and their minted ids; file tasks from Discord /task ([b026d5e](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b026d5e359b725aec952e3a08ed3523fbd2fcece))
+
 # [2.106.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.105.0...v2.106.0) (2026-12-10)
 
 
