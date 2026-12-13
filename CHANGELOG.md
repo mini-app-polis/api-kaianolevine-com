@@ -1,3 +1,11 @@
+## [2.107.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.1...v2.107.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** bump cryptography from 50.0.2 to 51.0.1 in the majors group ([6278fa2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/6278fa258cd49f0e66394fdc380121bf3c087af1))
+* **deps:** bump the minor-and-patch group with 5 updates ([6b82b05](https://github.com/mini-app-polis/api-kaianolevine-com/commit/6b82b05b3e4cba0bc0d98471bb3611a233a4d00a))
+
 ## [2.107.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.0...v2.107.1) (2026-12-12)
 
 
