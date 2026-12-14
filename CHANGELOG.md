@@ -1,3 +1,10 @@
+# [2.109.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.108.0...v2.109.0) (2026-12-14)
+
+
+### Features
+
+* **identity:** route retag-music to the library queue and declare music-history-cog and music-catalog-cog ([4712492](https://github.com/mini-app-polis/api-kaianolevine-com/commit/4712492d4a5e47273d86252f0d90a06a368799e7))
+
 # [2.108.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.2...v2.108.0) (2026-12-14)
 
 
