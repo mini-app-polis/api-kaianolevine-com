@@ -1,3 +1,18 @@
+# [2.108.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.2...v2.108.0) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.18.1 ([4cfd347](https://github.com/mini-app-polis/api-kaianolevine-com/commit/4cfd34747d699d123f8a558dbb86342c0b91e485))
+* **deps:** bump miniapppolis-common-utils to 9.18.2 ([97d3569](https://github.com/mini-app-polis/api-kaianolevine-com/commit/97d3569256509d0aff1c3ec57881c2ed3d33ab75))
+* **deps:** bump miniapppolis-common-utils to 9.19.0 ([dfc0ef9](https://github.com/mini-app-polis/api-kaianolevine-com/commit/dfc0ef9539b09d912e2ae585515e7ec691e9f3bc))
+
+
+### Features
+
+* **railway:** declare music-catalog-cog's and music-history-cog's keys ([ab020fa](https://github.com/mini-app-polis/api-kaianolevine-com/commit/ab020fae3254d99db528daae97791441904cf758))
+* **reviews:** record pull request review runs, their monthly spend and each pull request's last reviewed commit ([db0faf7](https://github.com/mini-app-polis/api-kaianolevine-com/commit/db0faf7cc26cd6e50e47a72a127e85074cd667c5))
+
 ## [2.107.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.107.1...v2.107.2) (2026-12-13)
 
 
