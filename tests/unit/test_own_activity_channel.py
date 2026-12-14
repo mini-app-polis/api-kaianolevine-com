@@ -22,10 +22,12 @@ def settings(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize("machine", [True, False])
-def test_deejay_cog_changes_go_to_its_own_channel(machine: bool) -> None:
+@pytest.mark.parametrize(
+    "actor", ["deejay-cog", "music-history-cog", "music-catalog-cog"]
+)
+def test_deejay_cog_changes_go_to_its_own_channel(actor: str, machine: bool) -> None:
     assert (
-        activity.change_channel("deejay-cog", machine)
-        == discord.CHANNEL_DEEJAY_COG_ACTIVITY
+        activity.change_channel(actor, machine) == discord.CHANNEL_DEEJAY_COG_ACTIVITY
     )
 
 

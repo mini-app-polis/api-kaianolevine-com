@@ -454,6 +454,8 @@ _DEV_ROLES = {
         "catalog.plays.write",
     ],
     "catalog-library": ["catalog.library.write"],
+    "set-history-writer": ["catalog.sets.write", "catalog.plays.write"],
+    "catalog-lookup": ["catalog.sets.write"],
     "catalog-editor": ["catalog.tracks.write"],
     "wcs-writer": [
         "wcs.notes.read",
