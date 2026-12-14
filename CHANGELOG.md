@@ -1,3 +1,10 @@
+# [2.110.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.109.0...v2.110.0) (2026-12-14)
+
+
+### Features
+
+* **reviews:** record the coding standards harvest's runs as kind harvest ([d295676](https://github.com/mini-app-polis/api-kaianolevine-com/commit/d29567626b5fc4c032a07a49f16d57a5042a198b))
+
 # [2.109.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.108.0...v2.109.0) (2026-12-14)
 
 
