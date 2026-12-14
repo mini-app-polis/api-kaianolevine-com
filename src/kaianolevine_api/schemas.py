@@ -2385,7 +2385,7 @@ class WcsWikiRevisionDetail(WcsWikiRevisionItem):
 
 # ── Pull request reviews (ecosystem-standards ADR-0019) ─────────────────────
 
-ReviewKind = Literal["agent", "promote", "command"]
+ReviewKind = Literal["agent", "promote", "command", "harvest"]
 ReviewOutcome = Literal["reviewed", "skipped"]
 
 
@@ -2400,11 +2400,13 @@ class ReviewFindings(BaseModel):
 
 
 class ReviewRunCreate(BaseModel):
-    """One reviewer run, as it ended: a review, or a chat or command run.
+    """One reviewer run, as it ended: a review, a chat or command run, or a
+    harvest of review threads into candidate coding standards.
 
     A skipped run made no model call: it gives its reason and no cost. A run
     that reviewed reports its cost, and a review of an agent or promote pull
-    request the head commit it covered. No review text is recorded.
+    request the head commit it covered. A harvest names no pull request;
+    every other kind names one. No review text is recorded.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -2416,9 +2418,17 @@ class ReviewRunCreate(BaseModel):
         pattern=r"^[A-Za-z0-9._-]+$",
         description="Repository name within the organization.",
     )
-    pull_request: int = Field(..., ge=1, description="Pull request number.")
+    pull_request: int | None = Field(
+        default=None,
+        ge=1,
+        description="Pull request number; required for every kind but harvest.",
+    )
     kind: ReviewKind = Field(
-        ..., description="agent or promote (a review), or command (chat or a command)."
+        ...,
+        description=(
+            "agent or promote (a review), command (chat or a command), or "
+            "harvest (the coding standards harvest)."
+        ),
     )
     outcome: ReviewOutcome = Field(
         ..., description="reviewed, or skipped with the reason."
@@ -2446,6 +2456,8 @@ class ReviewRunCreate(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> ReviewRunCreate:
+        if self.kind != "harvest" and self.pull_request is None:
+            raise ValueError("a review or command run names its pull request")
         if self.outcome == "skipped":
             if not (self.reason and self.reason.strip()):
                 raise ValueError("a skipped run gives its reason")
@@ -2457,7 +2469,7 @@ class ReviewRunCreate(BaseModel):
         else:
             if self.cost_usd is None:
                 raise ValueError("a run that reviewed reports its cost")
-            if self.kind != "command" and self.last_commit is None:
+            if self.kind in ("agent", "promote") and self.last_commit is None:
                 raise ValueError("a review reports the last commit it covered")
         return self
 
@@ -2475,6 +2487,7 @@ class ReviewRunCounts(BaseModel):
     agent: int = Field(..., description="Reviews of agent pull requests.")
     promote: int = Field(..., description="Reviews of promote pull requests.")
     command: int = Field(..., description="Chat and command runs.")
+    harvest: int = Field(..., description="Coding standards harvest runs.")
 
 
 class ReviewSpend(BaseModel):

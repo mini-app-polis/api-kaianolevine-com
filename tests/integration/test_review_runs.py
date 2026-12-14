@@ -181,7 +181,7 @@ async def test_the_months_spend_counts_this_months_reviews_by_kind(
     )
 
     spend = (await client.get("/v1/reviews/spend")).json()["data"]
-    assert spend["runs"] == {"agent": 1, "promote": 2, "command": 1}
+    assert spend["runs"] == {"agent": 1, "promote": 2, "command": 1, "harvest": 0}
     assert spend["cost_usd"] == pytest.approx(0.8)
     assert len(spend["month"]) == 7
 
@@ -207,8 +207,57 @@ async def test_the_month_starts_at_midnight_utc_on_the_first(
 
 async def test_an_empty_month_spends_nothing(client) -> None:
     spend = (await client.get("/v1/reviews/spend")).json()["data"]
-    assert spend["runs"] == {"agent": 0, "promote": 0, "command": 0}
+    assert spend["runs"] == {"agent": 0, "promote": 0, "command": 0, "harvest": 0}
     assert spend["cost_usd"] == 0
+
+
+# ── the harvest ───────────────────────────────────────────────────────────
+
+
+async def test_a_harvest_is_recorded_with_no_pull_request_and_counted(client) -> None:
+    response = await client.post(
+        "/v1/reviews/runs",
+        json={
+            "repository": "ecosystem-standards",
+            "kind": "harvest",
+            "outcome": "reviewed",
+            "cost_usd": 0.05,
+        },
+    )
+    assert response.status_code == 201, response.text
+    run = response.json()["data"]
+    assert run["pull_request"] is None
+    assert run["last_commit"] is None
+    spend = (await client.get("/v1/reviews/spend")).json()["data"]
+    assert spend["runs"]["harvest"] == 1
+    assert spend["cost_usd"] == pytest.approx(0.05)
+
+
+async def test_a_review_or_command_without_a_pull_request_is_refused(client) -> None:
+    for kind in ("agent", "promote", "command"):
+        body = {k: v for k, v in REVIEW.items() if k != "pull_request"}
+        response = await client.post("/v1/reviews/runs", json={**body, "kind": kind})
+        assert response.status_code == 422, kind
+
+
+async def test_the_table_requires_a_pull_request_except_for_a_harvest(
+    db_session: AsyncSession,
+) -> None:
+    with pytest.raises(IntegrityError):
+        await db_session.execute(
+            text(
+                "INSERT INTO code_review_runs (repository, kind, outcome, cost_usd) "
+                "VALUES ('r', 'command', 'reviewed', 0)"
+            )
+        )
+    await db_session.rollback()
+    await db_session.execute(
+        text(
+            "INSERT INTO code_review_runs (repository, kind, outcome, cost_usd) "
+            "VALUES ('r', 'harvest', 'reviewed', 0)"
+        )
+    )
+    await db_session.commit()
 
 
 # ── the last reviewed commit ──────────────────────────────────────────────

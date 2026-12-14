@@ -89,3 +89,23 @@ def test_an_inconsistent_run_is_refused(changes: dict, message: str) -> None:
 def test_out_of_vocabulary_values_are_refused(changes: dict) -> None:
     with pytest.raises(ValidationError):
         ReviewRunCreate.model_validate({**BASE, **changes})
+
+
+def test_a_harvest_names_no_pull_request_and_no_commit() -> None:
+    run = ReviewRunCreate.model_validate(
+        {
+            "repository": "standards",
+            "kind": "harvest",
+            "outcome": "reviewed",
+            "cost_usd": 0.1,
+        }
+    )
+    assert run.pull_request is None
+    assert run.last_commit is None
+
+
+def test_every_other_kind_names_its_pull_request() -> None:
+    body = {k: v for k, v in BASE.items() if k != "pull_request"}
+    for kind in ("agent", "promote", "command"):
+        with pytest.raises(ValidationError, match="names its pull request"):
+            ReviewRunCreate.model_validate({**body, "kind": kind})
