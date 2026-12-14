@@ -103,7 +103,8 @@ class Machine:
 
 MACHINES: tuple[Machine, ...] = (
     # Every fleet machine holds "notifier" (owner-console and claude-session,
-    # keys used from the owner's own machine, are the exceptions). Its one scope, notify.messages.send,
+    # keys used from the owner's own machine, are the exceptions, and so is
+    # reviewer, which reports on the pull request it reviews). Its one scope, notify.messages.send,
     # posts a message to a Discord channel and does nothing else — it reads
     # nothing, writes to no table, and grants no one anything. A cog that
     # cannot say "I failed" is a cog whose failures are found later than they
@@ -243,6 +244,20 @@ MACHINES: tuple[Machine, ...] = (
         name="task-agent",
         roles=("agent-reporter", "notifier"),
         notes="POST /v1/tasks/agent-runs/results (a run's result).",
+    ),
+    # reviewer is the pull request reviewer's workflow in .github
+    # (ecosystem-standards ADR-0019). Its key is an organization secret,
+    # REVIEWER_API_KEY. It records each review and command run and reads the
+    # month's spend, which caps it, and a pull request's last reviewed
+    # commit. It holds its own role and nothing else, notifier included: a
+    # run it skips is reported on the pull request and in its record.
+    Machine(
+        name="reviewer",
+        roles=("code-reviewer",),
+        notes=(
+            "POST /v1/reviews/runs (a run's record); GET /v1/reviews/spend, "
+            "/v1/reviews/last-reviewed-commit."
+        ),
     ),
     # task-refiner-cog reads a task and the code it names, and proposes what
     # the task should say. It hands the proposal back through this API and
