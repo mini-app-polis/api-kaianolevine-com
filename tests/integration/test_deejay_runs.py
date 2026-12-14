@@ -209,6 +209,21 @@ async def test_enqueue_sends_the_run_message_to_deejays_queue(monkeypatch) -> No
     assert sent["MessageGroupId"] == "deejay"
 
 
+async def test_retag_music_goes_to_the_library_queue(client, monkeypatch) -> None:
+    """Retagging is library work: it queues behind library runs, never ahead
+    of sets or live plays on the shared deejay queue."""
+    _settings(monkeypatch)
+    sqs = _sqs("m-1")
+
+    with patch.object(job_queue.boto3, "client", return_value=sqs):
+        response = await client.post("/v1/deejay/runs", json={"mode": "retag-music"})
+
+    assert response.status_code == 202
+    sent = sqs.send_message.call_args.kwargs
+    assert sent["QueueUrl"] == QUEUE_URL.replace("deejay-jobs", "deejay-library-jobs")
+    assert sent["MessageGroupId"] == "deejay-library"
+
+
 async def test_a_route_message_says_who_asked_and_when(client, monkeypatch) -> None:
     """Each request is its own message, so the run can name its caller."""
     _settings(monkeypatch)

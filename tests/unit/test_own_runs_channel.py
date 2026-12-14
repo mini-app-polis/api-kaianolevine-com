@@ -29,10 +29,12 @@ def settings(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
-def test_deejay_cog_reports_go_to_its_own_channel() -> None:
+@pytest.mark.parametrize(
+    "repo", ["deejay-cog", "music-history-cog", "music-catalog-cog"]
+)
+def test_deejay_cog_reports_go_to_its_own_channel(repo: str) -> None:
     assert (
-        runs_channel(_report("deejay-cog · new_music"))
-        == discord.CHANNEL_DEEJAY_COG_RUNS
+        runs_channel(_report(f"{repo} · new_music")) == discord.CHANNEL_DEEJAY_COG_RUNS
     )
 
 

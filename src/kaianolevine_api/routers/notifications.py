@@ -555,7 +555,13 @@ _REPORT_SEVERITIES: frozenset[str] = COPY_TO_ERRORS | {"SUCCESS", "INFO", "WARN"
 
 
 #: Repos whose run reports go to a channel of their own instead of runs.
-RUNS_CHANNELS: dict[str, str] = {"deejay-cog": discord.CHANNEL_DEEJAY_COG_RUNS}
+# deejay-cog's successors (ecosystem-standards ADR-0020) report to its
+# channel, so the music pipeline's runs stay together through the split.
+RUNS_CHANNELS: dict[str, str] = {
+    "deejay-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
+    "music-history-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
+    "music-catalog-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
+}
 
 #: How ``mini_app_polis.pipeline_status`` marks a report from outside
 #: production: ``"[DEVELOPMENT] "`` before the title.

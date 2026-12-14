@@ -12,7 +12,7 @@ import uuid
 import pytest
 from identity.apikey import API_KEY_ISSUER
 from identity.store import Principal, PrincipalRole
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from kaianolevine_api import identity_registry as reg
 from kaianolevine_api import main as main_mod
@@ -239,3 +239,86 @@ async def test_reconcile_failure_survives_a_dead_discord(
 def test_declared_lookup() -> None:
     assert reg.declared("deejay-cog") is not None
     assert reg.declared("no-such-cog") is None
+
+
+# ── deejay-cog's successors (ecosystem-standards ADR-0020) ────────────────
+
+#: Each successor's scopes: only what its side of deejay-cog calls.
+SUCCESSOR_SCOPES = {
+    # POST /v1/ingest, /v1/spotify/playlists, /v1/live-plays, /v1/notify.
+    "music-history-cog": {
+        "catalog.sets.write",
+        "catalog.plays.write",
+        "notify.messages.send",
+    },
+    # The library routes, /v1/catalog/lookup, /v1/deejay/runs, /v1/notify.
+    "music-catalog-cog": {
+        "catalog.library.write",
+        "catalog.sets.write",
+        "deejay.runs.create",
+        "notify.messages.send",
+    },
+}
+
+
+def test_deejay_cogs_successors_are_declared_beside_it() -> None:
+    """deejay-cog keeps its key until it is archived."""
+    assert reg.declared("deejay-cog") is not None
+    history = reg.declared("music-history-cog")
+    catalog = reg.declared("music-catalog-cog")
+    assert history is not None and catalog is not None
+    assert history.roles == ("set-history-writer", "notifier")
+    assert catalog.roles == (
+        "catalog-library",
+        "catalog-lookup",
+        "deejay-trigger",
+        "notifier",
+    )
+    assert history.key_env_var == "MUSIC_HISTORY_COG_API_KEY"
+    assert catalog.key_env_var == "MUSIC_CATALOG_COG_API_KEY"
+    assert not history.development_only and not catalog.development_only
+    assert history.task_sources == catalog.task_sources == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "scopes"), sorted(SUCCESSOR_SCOPES.items()))
+async def test_each_successor_holds_exactly_its_sides_scopes(
+    db_session, name: str, scopes: set[str]
+) -> None:
+    """The roles as the migrations define them, granted at boot: no
+    catalog.tracks.write, the catalog editor's scope, on either side."""
+    await seed_identity(db_session)
+    await reg.reconcile(db_session)
+    granted = set(
+        (
+            await db_session.execute(
+                text(
+                    "SELECT DISTINCT rs.scope FROM identity_principals p "
+                    "JOIN identity_principal_roles pr ON pr.principal_id = p.id "
+                    "JOIN identity_role_scopes rs ON rs.role_name = pr.role_name "
+                    "WHERE p.issuer = :issuer AND p.subject = :name"
+                ),
+                {"issuer": API_KEY_ISSUER, "name": name},
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert granted == scopes
+
+
+def test_an_unminted_successor_key_warns_and_does_not_stop_boot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The keys are minted after the deploy that declares them: until then the
+    machine cannot authenticate, every other key still works, and boot goes
+    on."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        reg, "_log", type("Log", (), {"warning": staticmethod(warnings.append)})
+    )
+    keys = reg.machine_keys({"DEEJAY_COG_API_KEY": "k_deejay"})
+    assert [k.name for k in keys] == ["deejay-cog"]
+    for name in SUCCESSOR_SCOPES:
+        assert any(name in message for message in warnings)

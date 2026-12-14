@@ -122,6 +122,30 @@ MACHINES: tuple[Machine, ...] = (
             "than one run's cap)."
         ),
     ),
+    # deejay-cog's two successors (ecosystem-standards ADR-0020), declared
+    # beside it until it is archived. Each holds only what its side of
+    # deejay-cog calls; neither holds catalog-ingest, whose
+    # catalog.tracks.write no route of theirs needs. Their keys are minted
+    # after this is deployed: until then each is declared and reconciled,
+    # cannot authenticate, and its boot warning is the reminder.
+    Machine(
+        name="music-history-cog",
+        roles=("set-history-writer", "notifier"),
+        notes=(
+            "POST /v1/ingest, /v1/spotify/playlists (catalog.sets.write), "
+            "/v1/live-plays (catalog.plays.write), /v1/notify (run reports)."
+        ),
+    ),
+    Machine(
+        name="music-catalog-cog",
+        roles=("catalog-library", "catalog-lookup", "deejay-trigger", "notifier"),
+        notes=(
+            "/v1/catalog/library/* and POST /v1/catalog/display, "
+            "/v1/catalog/{id}/fill-up (the library registry, reconcile and "
+            "fingerprinting); POST /v1/catalog/lookup; POST /v1/deejay/runs "
+            "(a new-music run queues its own follow-up); POST /v1/notify."
+        ),
+    ),
     Machine(
         name="transcription-cog",
         roles=("wcs-writer", "pipeline-writer", "task-requester", "notifier"),

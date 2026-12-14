@@ -15,9 +15,11 @@ archived. Run at the same time, they race over the same files — which is
 the consumer's concurrency setting to prevent, not something the message
 can express.
 
-Every ``library-*`` mode goes to deejay-cog's library worker, on a queue of
-its own (``deejay-library``), so a long library run never holds up
-process-new-files or ingest-live-history on the shared deejay queue. The
+Every ``library-*`` mode, and ``retag-music``, goes to deejay-cog's library
+worker, on a queue of its own (``deejay-library``), so a long library run
+never holds up process-new-files or ingest-live-history on the shared deejay
+queue; retagging is library work, and the library side's cog takes that
+queue over when deejay-cog splits (ecosystem-standards ADR-0020). The
 new-music mode goes to the intake worker, on its own queue
 (``deejay-intake``), for the same reason: a batch of hundreds of files
 drains run after run, and on the shared queue it held live plays and sets
@@ -48,6 +50,9 @@ __all__ = [
 #: Modes starting with this run on the library worker's own queue.
 LIBRARY_MODE_PREFIX = "library-"
 
+#: Library work whose mode does not carry the prefix; also the library queue's.
+OTHER_LIBRARY_MODES: frozenset[str] = frozenset({"retag-music"})
+
 #: The mode that runs on the intake worker's own queue.
 INTAKE_MODE = "new-music"
 
@@ -60,9 +65,13 @@ class DeejayJob:
 
     @property
     def cog(self) -> str:
-        """The queue the job goes to: the library worker's for a library mode,
-        the intake worker's for new music, the shared deejay queue otherwise."""
-        if self.mode.startswith(LIBRARY_MODE_PREFIX):
+        """The queue the job goes to: the library worker's for a library mode
+        or retag-music, the intake worker's for new music, the shared deejay
+        queue otherwise."""
+        if (
+            self.mode.startswith(LIBRARY_MODE_PREFIX)
+            or self.mode in OTHER_LIBRARY_MODES
+        ):
             return "deejay-library"
         if self.mode == INTAKE_MODE:
             return "deejay-intake"

@@ -149,6 +149,7 @@ async def test_a_standard_queue_gets_no_deduplication_id(monkeypatch) -> None:
     [
         ("library-backfill", "deejay-library"),
         ("library-sync", "deejay-library"),
+        ("retag-music", "deejay-library"),
         ("new-music", "deejay-intake"),
         ("process-new-files", "deejay"),
         ("ingest-live-history", "deejay"),
