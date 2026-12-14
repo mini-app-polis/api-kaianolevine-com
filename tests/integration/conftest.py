@@ -475,6 +475,7 @@ _DEV_ROLES = {
     "agent-dispatcher": ["tasks.agent-runs.read", "tasks.agent-runs.write"],
     "task-minter": ["tasks.requests.mint"],
     "agent-reporter": ["tasks.agent-runs.report"],
+    "code-reviewer": ["reviews.runs.read", "reviews.runs.write"],
     "secrets-rotator": [
         "secrets.rotation-events.read",
         "secrets.rotation-events.write",

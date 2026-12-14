@@ -2381,3 +2381,121 @@ class WcsWikiRevisionDetail(WcsWikiRevisionItem):
     document: WcsWikiPage | None = Field(
         None, description="The page after; null when removed."
     )
+
+
+# ── Pull request reviews (ecosystem-standards ADR-0019) ─────────────────────
+
+ReviewKind = Literal["agent", "promote", "command"]
+ReviewOutcome = Literal["reviewed", "skipped"]
+
+
+class ReviewFindings(BaseModel):
+    """How many findings a review posted, by severity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: int = Field(default=0, ge=0, description="Findings at ERROR.")
+    warn: int = Field(default=0, ge=0, description="Findings at WARN.")
+    info: int = Field(default=0, ge=0, description="Findings at INFO.")
+
+
+class ReviewRunCreate(BaseModel):
+    """One reviewer run, as it ended: a review, or a chat or command run.
+
+    A skipped run made no model call: it gives its reason and no cost. A run
+    that reviewed reports its cost, and a review of an agent or promote pull
+    request the head commit it covered. No review text is recorded.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    repository: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9._-]+$",
+        description="Repository name within the organization.",
+    )
+    pull_request: int = Field(..., ge=1, description="Pull request number.")
+    kind: ReviewKind = Field(
+        ..., description="agent or promote (a review), or command (chat or a command)."
+    )
+    outcome: ReviewOutcome = Field(
+        ..., description="reviewed, or skipped with the reason."
+    )
+    reason: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Why the run was skipped (a filtered promote, the monthly cap).",
+    )
+    cost_usd: float | None = Field(
+        default=None, ge=0, description="What the run cost; required when reviewed."
+    )
+    findings: ReviewFindings = Field(
+        default_factory=ReviewFindings,
+        description="Findings posted, by severity.",
+    )
+    last_commit: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{40}$",
+        description=(
+            "The head commit the review covered (full SHA); required on a "
+            "review of an agent or promote pull request that ran."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ReviewRunCreate:
+        if self.outcome == "skipped":
+            if not (self.reason and self.reason.strip()):
+                raise ValueError("a skipped run gives its reason")
+            if self.cost_usd:
+                raise ValueError("a skipped run made no model call and costs nothing")
+            if self.findings.error or self.findings.warn or self.findings.info:
+                raise ValueError("a skipped run posted no findings")
+            self.cost_usd = None
+        else:
+            if self.cost_usd is None:
+                raise ValueError("a run that reviewed reports its cost")
+            if self.kind != "command" and self.last_commit is None:
+                raise ValueError("a review reports the last commit it covered")
+        return self
+
+
+class ReviewRun(ReviewRunCreate):
+    """One recorded reviewer run."""
+
+    id: int = Field(..., description="The record.")
+    recorded_at: dt.datetime = Field(..., description="When it was recorded.")
+
+
+class ReviewRunCounts(BaseModel):
+    """Runs this month that reviewed, by kind."""
+
+    agent: int = Field(..., description="Reviews of agent pull requests.")
+    promote: int = Field(..., description="Reviews of promote pull requests.")
+    command: int = Field(..., description="Chat and command runs.")
+
+
+class ReviewSpend(BaseModel):
+    """This calendar month's reviewer runs and their cost so far (UTC)."""
+
+    month: str = Field(..., description="The month, YYYY-MM (UTC).")
+    runs: ReviewRunCounts = Field(
+        ...,
+        description="Runs that reviewed this month, by kind; skipped runs are not counted.",
+    )
+    cost_usd: float = Field(..., description="Summed cost of this month's runs.")
+
+
+class LastReviewedCommit(BaseModel):
+    """The head commit a pull request's latest review covered."""
+
+    repository: str = Field(..., description="Repository name.")
+    pull_request: int = Field(..., description="Pull request number.")
+    commit: str | None = Field(
+        ..., description="Full SHA the latest review covered; null when never reviewed."
+    )
+    reviewed_at: dt.datetime | None = Field(
+        ..., description="When that review was recorded; null when never reviewed."
+    )
