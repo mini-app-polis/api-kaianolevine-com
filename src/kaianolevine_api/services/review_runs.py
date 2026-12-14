@@ -91,6 +91,7 @@ async def month_spend(session: AsyncSession) -> ReviewSpend:
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'agent') AS agent,
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'promote') AS promote,
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'command') AS command,
+                       count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'harvest') AS harvest,
                        coalesce(sum(cost_usd), 0) AS cost_usd
                 FROM code_review_runs
                 WHERE recorded_at >= {_MONTH_START}
@@ -100,7 +101,12 @@ async def month_spend(session: AsyncSession) -> ReviewSpend:
     ).one()
     return ReviewSpend(
         month=row.month,
-        runs=ReviewRunCounts(agent=row.agent, promote=row.promote, command=row.command),
+        runs=ReviewRunCounts(
+            agent=row.agent,
+            promote=row.promote,
+            command=row.command,
+            harvest=row.harvest,
+        ),
         cost_usd=float(row.cost_usd),
     )
 
