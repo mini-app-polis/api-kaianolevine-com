@@ -96,6 +96,8 @@ const SHARED = [
   "SIGNAL_CI_BRANCHES",
   "SPOTIPY_CLIENT_ID",
   "SPOTIPY_CLIENT_SECRET",
+  "TIDAL_CLIENT_ID",
+  "TIDAL_CLIENT_SECRET",
   "TURNSTILE_SECRET_KEY",
   // Machine principals' keys (identity_registry.MACHINES).
   "CI_VALIDATOR_API_KEY",
@@ -143,11 +145,13 @@ const SHARED = [
   "WIKI_CURATOR_COG_API_KEY_PREVIOUS",
   "WIKI_CURATOR_DEPLOY_API_KEY_PREVIOUS",
   // Production's names: the API base URL is suffixed _DEV outside production
-  // (mini_app_polis.environment.env_var), and the Spotify re-auth runs
-  // against prd only.
+  // (mini_app_polis.environment.env_var), and the Spotify re-auth and TIDAL
+  // sign-in run against prd only.
   "KAIANO_API_BASE_URL",
   "DOPPLER_SPOTIFY_WRITE_TOKEN",
   "SPOTIFY_OWNER_USER_ID",
+  "DOPPLER_TIDAL_WRITE_TOKEN",
+  "TIDAL_OWNER_USER_ID",
 ];
 
 export default defineRailway((ctx) => {

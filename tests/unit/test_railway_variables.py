@@ -33,6 +33,8 @@ NOT_DECLARED: dict[str, str] = {
     "GITHUB_ISSUE_CREATE_INTERVAL_SECONDS": "code default, reviewed in config.py",
     "SPOTIFY_DOPPLER_PROJECT": "the code default is the production project",
     "SPOTIFY_DOPPLER_CONFIG": "the code default is the production config",
+    "TIDAL_DOPPLER_PROJECT": "the code default is the production project",
+    "TIDAL_DOPPLER_CONFIG": "the code default is the production config",
     "DOPPLER_WEBHOOK_PROJECT": "the code default is the recorded Doppler project",
     "SENTRY_PROJECT_REPOS": "code default, reviewed in config.py",
     "SPOTIFY_TOKEN_CHECK_INTERVAL_SECS": "code default, reviewed in config.py",
