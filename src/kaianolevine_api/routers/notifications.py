@@ -558,7 +558,6 @@ _REPORT_SEVERITIES: frozenset[str] = COPY_TO_ERRORS | {"SUCCESS", "INFO", "WARN"
 # deejay-cog's successors (ecosystem-standards ADR-0020) report to its
 # channel, so the music pipeline's runs stay together through the split.
 RUNS_CHANNELS: dict[str, str] = {
-    "deejay-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
     "music-history-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
     "music-catalog-cog": discord.CHANNEL_DEEJAY_COG_RUNS,
 }
@@ -633,7 +632,7 @@ def is_contract_suite_result(payload: NotifyRequest, principal: Principal) -> bo
         "message body (content and/or embeds) and posts it to the runs "
         "channel, whatever the severity — a cog's reports stay together so "
         "that channel is a complete record of the fleet's runs. A run report "
-        "from a repo with a runs channel of its own (deejay-cog) goes there "
+        "from a repo with a runs channel of its own (the music cogs) goes there "
         "instead, falling back to runs while its webhook is unset. A run report "
         "whose footer declares ERROR or CRITICAL is also copied to the "
         "errors channel. A run that died too hard to report itself is caught "

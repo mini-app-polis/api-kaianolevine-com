@@ -269,10 +269,10 @@ DEEJAY_COG_URL = "https://discord.test/api/webhooks/5/deejay-cog"
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_deejay_cog_reports_reach_their_own_webhook(
+async def test_music_cog_reports_reach_their_own_webhook(
     client: AsyncClient, channels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """deejay-cog's run reports go to its own channel, not runs, once it is set."""
+    """The music cogs' run reports go to their own channel, not runs, once set."""
     monkeypatch.setenv("DEEJAY_COG_DISCORD_WEBHOOK_URL_RUNS", DEEJAY_COG_URL)
     get_settings.cache_clear()
     runs = respx.post(RUNS_URL).mock(return_value=Response(204))
@@ -280,7 +280,7 @@ async def test_deejay_cog_reports_reach_their_own_webhook(
 
     resp = await client.post(
         "/v1/notify",
-        json={"embeds": [{"title": "deejay-cog · new_music"}]},
+        json={"embeds": [{"title": "music-history-cog · new_music"}]},
     )
 
     assert resp.status_code == 200
@@ -376,10 +376,10 @@ DEEJAY_COG_ACTIVITY_URL = "https://discord.test/api/webhooks/6/deejay-cog-activi
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_deejay_cog_changes_reach_their_own_webhook(
+async def test_music_cog_changes_reach_their_own_webhook(
     channels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """deejay-cog's data changes go to its own channel, not activity, once set."""
+    """The music cogs' data changes go to their own channel, not activity, once set."""
     monkeypatch.setenv(
         "DEEJAY_COG_DISCORD_WEBHOOK_URL_ACTIVITY", DEEJAY_COG_ACTIVITY_URL
     )
@@ -391,7 +391,7 @@ async def test_deejay_cog_changes_reach_their_own_webhook(
         settings=get_settings(),
         method="POST",
         path="/v1/deejay/library/files",
-        actor="deejay-cog",
+        actor="music-catalog-cog",
         summary="`library_files` +3",
         legend=False,
     )
@@ -402,10 +402,10 @@ async def test_deejay_cog_changes_reach_their_own_webhook(
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_deejay_cog_changes_stay_in_activity_while_unset(
+async def test_music_cog_changes_stay_in_activity_while_unset(
     channels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With its own webhook unset, deejay-cog's changes still reach activity."""
+    """With their own webhook unset, the music cogs' changes still reach activity."""
     monkeypatch.delenv("DEEJAY_COG_DISCORD_WEBHOOK_URL_ACTIVITY", raising=False)
     get_settings.cache_clear()
     act = respx.post(ACTIVITY_URL).mock(return_value=Response(204))
@@ -414,7 +414,7 @@ async def test_deejay_cog_changes_stay_in_activity_while_unset(
         settings=get_settings(),
         method="POST",
         path="/v1/deejay/library/files",
-        actor="deejay-cog",
+        actor="music-catalog-cog",
         summary="`library_files` +3",
         legend=False,
     )

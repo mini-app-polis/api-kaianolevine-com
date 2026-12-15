@@ -237,7 +237,7 @@ async def test_reconcile_failure_survives_a_dead_discord(
 
 
 def test_declared_lookup() -> None:
-    assert reg.declared("deejay-cog") is not None
+    assert reg.declared("watcher-cog") is not None
     assert reg.declared("no-such-cog") is None
 
 
@@ -261,9 +261,10 @@ SUCCESSOR_SCOPES = {
 }
 
 
-def test_deejay_cogs_successors_are_declared_beside_it() -> None:
-    """deejay-cog keeps its key until it is archived."""
-    assert reg.declared("deejay-cog") is not None
+def test_deejay_cog_is_retired_for_its_successors() -> None:
+    """deejay-cog's code runs nowhere: its functions run its successors,
+    which authenticate as themselves, so it is no longer a machine."""
+    assert reg.declared("deejay-cog") is None
     history = reg.declared("music-history-cog")
     catalog = reg.declared("music-catalog-cog")
     assert history is not None and catalog is not None
@@ -318,7 +319,7 @@ def test_an_unminted_successor_key_warns_and_does_not_stop_boot(
     monkeypatch.setattr(
         reg, "_log", type("Log", (), {"warning": staticmethod(warnings.append)})
     )
-    keys = reg.machine_keys({"DEEJAY_COG_API_KEY": "k_deejay"})
-    assert [k.name for k in keys] == ["deejay-cog"]
+    keys = reg.machine_keys({"WATCHER_COG_API_KEY": "k_watch"})
+    assert [k.name for k in keys] == ["watcher-cog"]
     for name in SUCCESSOR_SCOPES:
         assert any(name in message for message in warnings)
