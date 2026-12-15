@@ -367,6 +367,17 @@ class Settings(BaseSettings):
     # can be.
     SPOTIFY_TOKEN_CHECK_INTERVAL_SECS: int = 3600
 
+    # TIDAL: the app's credentials (the names music-history-cog reads), the
+    # TIDAL user ID the sign-in must belong to, and a Doppler service token
+    # that writes the config holding TIDAL_REFRESH_TOKEN and nothing else.
+    # See services/tidal_token.py.
+    TIDAL_CLIENT_ID: str | None = None
+    TIDAL_CLIENT_SECRET: str | None = None
+    TIDAL_OWNER_USER_ID: str | None = None
+    DOPPLER_TIDAL_WRITE_TOKEN: str | None = None
+    TIDAL_DOPPLER_PROJECT: str = "tidal"
+    TIDAL_DOPPLER_CONFIG: str = "prd"
+
     # The FX Music library root: the Drive folder id deejay-cog registers FX
     # Music's files under (their library_root_id, deejay-cog ADR-0009). A
     # file under it is in the fx library, every other file in the main one,

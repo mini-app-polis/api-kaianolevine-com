@@ -48,6 +48,7 @@ Route groups:
 - `/v1/stats/collection` — the complete collection: every song on record, versions merged, marked with the years it was played
 - `/v1/spotify/playlists` — Spotify playlist catalog
 - `/v1/spotify/authorize`, `/v1/spotify/callback` — deejay-cog Spotify token re-authorisation
+- `/v1/tidal/authorize`, `/v1/tidal/callback` — owner's TIDAL sign-in, saving the refresh token music-history-cog uses
 - `/v1/live-plays`, `/v1/live-plays/recent` — VirtualDJ live play history
 - `/v1/ingest` — set ingestion endpoint
 - `/v1/webhooks/github` — GitHub org webhook; filters deliveries by event, action and branch before forwarding to Discord (signature-verified)
@@ -460,6 +461,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `GET /v1/pipeline/delivery` | Pipeline Health's delivery figures; public repositories' CI only, which GitHub already shows anyone. |
 | `GET /v1/standards/catalog`, `/v1/standards/versions` | Standards rule text, already public; reads stay off the credential path every evaluation depends on. |
 | `GET /v1/spotify/authorize`, `/v1/spotify/callback` | Browser re-auth flow; the callback refuses any Spotify account but `SPOTIFY_OWNER_USER_ID`. |
+| `GET /v1/tidal/authorize`, `/v1/tidal/callback` | Browser sign-in flow (PKCE); the callback refuses any TIDAL account but `TIDAL_OWNER_USER_ID`. |
 | `POST /v1/webhooks/github` | GitHub org webhook. Gated by `X-Hub-Signature-256` over the raw body — the only credential GitHub can present — not by a bearer token. Signed with `GITHUB_WEBHOOK_SECRET`, or `GITHUB_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. |
 | `POST /v1/webhooks/doppler` | Doppler's secrets.update webhook. Gated by `X-Doppler-Signature` over the raw body, signed with `DOPPLER_WEBHOOK_SECRET`, or `DOPPLER_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. Stores names only. |
 | `POST /v1/webhooks/sentry` | Sentry's issue webhook, from the internal integration. Gated by `Sentry-Hook-Signature` (hex HMAC-SHA256 over the raw body) with the integration's client secret, `SENTRY_WEBHOOK_SECRET`. Reads each new issue's latest event with `SENTRY_API_TOKEN` where set. |
