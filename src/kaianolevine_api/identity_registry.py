@@ -81,7 +81,7 @@ class Machine:
         """Environment variable holding this machine's key.
 
         Derived from the name so there is one convention rather than a second
-        thing to declare and keep in step: ``deejay-cog`` -> ``DEEJAY_COG_API_KEY``.
+        thing to declare and keep in step: ``watcher-cog`` -> ``WATCHER_COG_API_KEY``.
         """
         return f"{self.name.upper().replace('-', '_')}_API_KEY"
 
@@ -91,8 +91,8 @@ class Machine:
 
         Set only while a rotation overlaps: the new key goes in
         ``key_env_var``, the old one here, and either proves the machine
-        until the old one is retired. ``deejay-cog`` ->
-        ``DEEJAY_COG_API_KEY_PREVIOUS``.
+        until the old one is retired. ``watcher-cog`` ->
+        ``WATCHER_COG_API_KEY_PREVIOUS``.
         """
         return f"{self.key_env_var}_PREVIOUS"
 
@@ -112,22 +112,10 @@ MACHINES: tuple[Machine, ...] = (
     # here is the kind of friction that ends with the notification never being
     # added. Least privilege is about what a leaked key can do; this one can
     # embarrass the channel.
-    Machine(
-        name="deejay-cog",
-        roles=("catalog-ingest", "catalog-library", "deejay-trigger", "notifier"),
-        notes=(
-            "POST /v1/ingest, /v1/live-plays, /v1/spotify/playlists; "
-            "/v1/catalog/library/* (the library registry); POST /v1/deejay/runs "
-            "(a new-music run queues its own follow-up when a batch is bigger "
-            "than one run's cap)."
-        ),
-    ),
-    # deejay-cog's two successors (ecosystem-standards ADR-0020), declared
-    # beside it until it is archived. Each holds only what its side of
-    # deejay-cog calls; neither holds catalog-ingest, whose
-    # catalog.tracks.write no route of theirs needs. Their keys are minted
-    # after this is deployed: until then each is declared and reconciled,
-    # cannot authenticate, and its boot warning is the reminder.
+    # deejay-cog's two successors (ecosystem-standards ADR-0020), which run
+    # its deejay functions now. Each holds only what its side of deejay-cog
+    # called; neither holds catalog-ingest, whose catalog.tracks.write no
+    # route of theirs needs.
     Machine(
         name="music-history-cog",
         roles=("set-history-writer", "notifier"),
@@ -351,7 +339,7 @@ MACHINES: tuple[Machine, ...] = (
     # The key the owner's local scripts use: rotator-cog's rotate.py, run by
     # hand for a rotation the owner does himself, records that rotation here;
     # and a reviewed catalog correction, run by the owner, edits entries as
-    # his catalog editor does; and the owner asks deejay-cog for a run now
+    # his catalog editor does; and the owner asks for a deejay run now
     # instead of waiting for its schedule. It holds those three roles and
     # nothing else, not even notifier: a script on the owner's machine has no
     # run report to post, and a key that leaves the fleet's hosts should be

@@ -1,4 +1,4 @@
-"""A repo's run reports in a channel of their own (deejay-cog's), falling
+"""A repo's run reports in a channel of their own (the music cogs'), falling
 back to runs while that channel's webhook is unset."""
 
 from __future__ import annotations
@@ -29,22 +29,28 @@ def settings(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
-@pytest.mark.parametrize(
-    "repo", ["deejay-cog", "music-history-cog", "music-catalog-cog"]
-)
-def test_deejay_cog_reports_go_to_its_own_channel(repo: str) -> None:
+@pytest.mark.parametrize("repo", ["music-history-cog", "music-catalog-cog"])
+def test_music_cog_reports_go_to_their_own_channel(repo: str) -> None:
     assert (
         runs_channel(_report(f"{repo} · new_music")) == discord.CHANNEL_DEEJAY_COG_RUNS
     )
 
 
 def test_a_development_label_does_not_hide_the_repo() -> None:
-    report = _report("[DEVELOPMENT] deejay-cog · new_music")
+    report = _report("[DEVELOPMENT] music-history-cog · new_music")
     assert runs_channel(report) == discord.CHANNEL_DEEJAY_COG_RUNS
 
 
 @pytest.mark.parametrize(
-    "title", ["db-ops · db-backup", "deejay-cog", "deejay-cog-extra · flow"]
+    "title",
+    [
+        "db-ops · db-backup",
+        "music-history-cog",
+        "music-history-cog-extra · flow",
+        # deejay-cog is no longer a machine: its old reports' title has no
+        # channel of its own.
+        "deejay-cog · new_music",
+    ],
 )
 def test_other_reports_stay_in_runs(title: str) -> None:
     assert runs_channel(_report(title)) == discord.CHANNEL_RUNS

@@ -1,4 +1,4 @@
-"""deejay-cog's data changes in a channel of their own, falling back to
+"""The music cogs' data changes in a channel of their own, falling back to
 activity while that channel's webhook is unset."""
 
 from __future__ import annotations
@@ -22,17 +22,16 @@ def settings(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize("machine", [True, False])
-@pytest.mark.parametrize(
-    "actor", ["deejay-cog", "music-history-cog", "music-catalog-cog"]
-)
-def test_deejay_cog_changes_go_to_its_own_channel(actor: str, machine: bool) -> None:
+@pytest.mark.parametrize("actor", ["music-history-cog", "music-catalog-cog"])
+def test_music_cog_changes_go_to_their_own_channel(actor: str, machine: bool) -> None:
     assert (
         activity.change_channel(actor, machine) == discord.CHANNEL_DEEJAY_COG_ACTIVITY
     )
 
 
 @pytest.mark.parametrize(
-    "actor", ["evaluator-cog", "Kaiano Levine", "deejay-cog-extra", ""]
+    "actor",
+    ["evaluator-cog", "Kaiano Levine", "music-catalog-cog-extra", "deejay-cog", ""],
 )
 def test_other_callers_stay_in_activity(actor: str) -> None:
     assert activity.change_channel(actor, True) == discord.CHANNEL_ACTIVITY

@@ -380,7 +380,7 @@ Required environment variables:
 - `CLERK_ISSUER` and `CLERK_JWKS_URL` — or `CLERK_ISSUERS`, a JSON array
   of `{issuer, jwks_url}`, when more than one Clerk tenant is trusted.
 - `<MACHINE_NAME>_API_KEY` — one per machine declared in
-  `identity_registry.MACHINES` (`deejay-cog` → `DEEJAY_COG_API_KEY`).
+  `identity_registry.MACHINES` (`watcher-cog` → `WATCHER_COG_API_KEY`).
   Doppler-managed. Key material is never stored in the database, hashed
   or otherwise; the principal store holds names and grants only.
   `<MACHINE_NAME>_API_KEY_PREVIOUS`, optional, is the key being rotated
@@ -388,8 +388,8 @@ Required environment variables:
   audit event records which one matched (`key_slot`), so the old key is
   retired once nothing presents it.
 - `MUSIC_HISTORY_COG_API_KEY`, `MUSIC_CATALOG_COG_API_KEY` — deejay-cog's
-  successors (ecosystem-standards ADR-0020), declared beside it until it is
-  archived; unset, each cannot authenticate and boot logs a warning.
+  successors (ecosystem-standards ADR-0020), which run its deejay functions;
+  unset, each cannot authenticate and boot logs a warning.
   `music-history-cog` holds `set-history-writer` (`catalog.sets.write`,
   `catalog.plays.write`: sets, Spotify playlists, live plays) and
   `notifier`. `music-catalog-cog` holds `catalog-library` (the library
@@ -525,9 +525,9 @@ because that is the last place that knows what a message means:
 |---|---|
 | `errors` | failed CI on the default branch, `/v1/notify` run reports declaring ERROR or worse (copied from `runs`; a WARN stays in `runs`), jobs dropped before reaching a queue, the last Spotify token-expiry reminder, this service's own 5xx and machine-facing 4xx, and a failed identity reconcile at boot |
 | `activity` | the running list of committed data changes, from the request middleware, except those of a caller with a channel of its own |
-| `deejay-cog-activity` | deejay-cog's data changes, when `DEEJAY_COG_DISCORD_WEBHOOK_URL_ACTIVITY` is set; unset, they stay in `activity` |
+| `deejay-cog-activity` | music-history-cog's and music-catalog-cog's data changes, when `DEEJAY_COG_DISCORD_WEBHOOK_URL_ACTIVITY` is set; unset, they stay in `activity` |
 | `runs` | cog run reports through `/v1/notify`, every severity (outside production, only the contract suite's result), except those of a repo with a channel of its own |
-| `deejay-cog-runs` | deejay-cog's run reports, every severity, when `DEEJAY_COG_DISCORD_WEBHOOK_URL_RUNS` is set; unset, they stay in `runs` |
+| `deejay-cog-runs` | music-history-cog's and music-catalog-cog's run reports, every severity, when `DEEJAY_COG_DISCORD_WEBHOOK_URL_RUNS` is set; unset, they stay in `runs` |
 | `default` | everything else — pushes, pull requests, issues, releases, green CI |
 
 Each channel has its own webhook variable — `DISCORD_WEBHOOK_URL_DEFAULT`,

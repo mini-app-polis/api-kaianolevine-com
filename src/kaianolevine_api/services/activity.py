@@ -125,7 +125,6 @@ async def deliver(
 #: display name). ``services.discord.OWN_CHANNELS`` falls each one back to
 #: activity while its webhook is unset or blank.
 CHANGE_CHANNELS: dict[str, str] = {
-    "deejay-cog": discord.CHANNEL_DEEJAY_COG_ACTIVITY,
     # deejay-cog's successors (ecosystem-standards ADR-0020), in its channel.
     "music-history-cog": discord.CHANNEL_DEEJAY_COG_ACTIVITY,
     "music-catalog-cog": discord.CHANNEL_DEEJAY_COG_ACTIVITY,
