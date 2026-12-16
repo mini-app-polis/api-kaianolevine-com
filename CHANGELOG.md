@@ -1,3 +1,17 @@
+# [2.117.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.116.0...v2.117.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **booking:** call the YouCanBookMe client instead of injecting it, so the public route classifies ([b6826c7](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b6826c77db7fd7104f0e2c343bce09f227e43b96))
+* **discovery:** insert a new song before its first sighting ([abb04a7](https://github.com/mini-app-polis/api-kaianolevine-com/commit/abb04a76dc4bbe05bd522b49e10dff0895adcec2))
+
+
+### Features
+
+* **booking:** show a booking type's open times from YouCanBookMe, with the owner's length and buffer as flags ([3f87c70](https://github.com/mini-app-polis/api-kaianolevine-com/commit/3f87c7009932261792ec66cefbbd4e448cbdaa1e))
+* **discovery:** record song sightings and resolve each song to have, think-I-have or don't-have ([2d322c5](https://github.com/mini-app-polis/api-kaianolevine-com/commit/2d322c54ccf07d526671fc6f21255c5523723060))
+
 # [2.116.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.115.0...v2.116.0) (2026-12-16)
 
 
