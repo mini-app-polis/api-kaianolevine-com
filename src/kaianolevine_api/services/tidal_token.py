@@ -65,7 +65,17 @@ class SignInError(Exception):
 
 
 class WrongTidalAccount(SignInError):
-    """The approved token belongs to someone other than the owner."""
+    """The approved token belongs to someone other than the owner.
+
+    ``user_id`` is the TIDAL user id of the account that signed in. It is
+    not a secret, and the page shows it to the person who signed in, so the
+    owner can read their own id from it when TIDAL_OWNER_USER_ID is first
+    set (TIDAL shows it nowhere else).
+    """
+
+    def __init__(self, message: str, *, user_id: str = "") -> None:
+        super().__init__(message)
+        self.user_id = user_id
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +257,9 @@ async def sign_in(
             user_id = ""
         if not user_id or user_id != (settings.TIDAL_OWNER_USER_ID or "").strip():
             raise WrongTidalAccount(
-                "approved by a TIDAL account other than TIDAL_OWNER_USER_ID"
+                f"approved by TIDAL user {user_id or '(none)'}, "
+                "not TIDAL_OWNER_USER_ID",
+                user_id=user_id,
             )
 
     signed_in_on = today or dt.datetime.now(dt.UTC).date()

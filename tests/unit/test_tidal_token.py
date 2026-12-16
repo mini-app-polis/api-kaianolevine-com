@@ -86,3 +86,10 @@ def test_the_login_url_carries_the_challenge_never_the_verifier(monkeypatch) -> 
 
 def test_the_scopes_let_the_cog_write_playlists() -> None:
     assert set(tt.SCOPES.split()) >= {"playlists.read", "playlists.write"}
+
+
+def test_a_wrong_account_carries_its_user_id() -> None:
+    exc = tt.WrongTidalAccount("refused", user_id="123456")
+    assert exc.user_id == "123456"
+    assert isinstance(exc, tt.SignInError)
+    assert tt.WrongTidalAccount("refused").user_id == ""
