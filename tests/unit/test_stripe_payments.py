@@ -53,6 +53,26 @@ async def test_a_payment_is_opened_for_manual_capture_with_its_metadata() -> Non
     )
 
 
+async def test_a_refund_is_for_the_amount_with_an_idempotency_key() -> None:
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"id": "re_1"})
+
+    refund_id = await _client(handler).refund(
+        "pi_1", amount=3500, key="booking-1-refund"
+    )
+
+    assert refund_id == "re_1"
+    assert sent[0].url.path == "/v1/refunds"
+    assert dict(httpx.QueryParams(sent[0].content.decode())) == {
+        "payment_intent": "pi_1",
+        "amount": "3500",
+    }
+    assert sent[0].headers["Idempotency-Key"] == "booking-1-refund"
+
+
 async def test_capture_and_cancel_reach_the_intent() -> None:
     paths: list[str] = []
 

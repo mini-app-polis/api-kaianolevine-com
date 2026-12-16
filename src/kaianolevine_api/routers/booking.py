@@ -3,6 +3,7 @@
 GET  /v1/booking/types/{type_id}/availability   the type and its open times (public)
 POST /v1/booking/types/{type_id}/payments       open a card payment for an option (public)
 POST /v1/booking/types/{type_id}/bookings       book one of them (public, Turnstile)
+POST /v1/webhooks/youcanbookme/cancellations    a booking cancelled (shared secret)
 
 Public: the sites' booking flow reads it for visitors. It shows only the
 type's own person and times, never a calendar's events. The open times are
@@ -26,23 +27,34 @@ something is paid by card (services/stripe_payments.py): the payments route
 opens a manual-capture PaymentIntent, the browser authorizes the card with
 Stripe.js, and the book call checks the authorization, books, then captures.
 A booking that fails releases the authorization, so nothing is charged.
+
+YouCanBookMe reports each cancellation to the cancellations webhook, with a
+shared secret in a header (YouCanBookMe signs nothing). A paid booking is
+refunded through Stripe by its type's cancellation policy: all of it with
+enough notice, its late percentage otherwise. The booking record keeps the
+rule and the amount, and a repeated delivery refunds nothing more.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import time
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, Request
-from mini_app_polis.logger import LOG_FAILURE, get_logger
+from mini_app_polis.logger import LOG_FAILURE, LOG_SUCCESS, get_logger
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..config import get_settings as _app_settings
 from ..database import get_db_session
+from ..models import Booking
 from ..schemas import (
     BookingAvailability,
+    BookingCancellation,
+    BookingCancelled,
     BookingConfirmed,
     BookingPaymentStart,
     BookingPaymentStarted,
@@ -381,3 +393,120 @@ async def book(
         ends_at=starts_at + duration,
     )
     return success_envelope(data, count=1, total=1)
+
+
+#: The header YouCanBookMe's cancellation webhook carries the secret in.
+SECRET_HEADER = "X-Booking-Webhook-Secret"
+
+
+def _secret_matches(presented: str | None) -> bool:
+    """Whether the header holds the current secret, or the previous one while
+    a rotation overlaps. Compared in constant time; never logged."""
+    settings = _app_settings()
+    current = (settings.YOUCANBOOKME_WEBHOOK_SECRET or "").strip()
+    previous = (settings.YOUCANBOOKME_WEBHOOK_SECRET_PREVIOUS or "").strip()
+    if not current:
+        # Fail closed: nothing is refunded on an unverifiable call.
+        raise api_error(500, "config_error", "Booking webhook secret is not configured")
+    given = (presented or "").encode()
+    matched = False
+    for known in [current, previous] if previous else [current]:
+        matched = hmac.compare_digest(known.encode(), given) or matched
+    return matched
+
+
+@router.post(
+    "/webhooks/youcanbookme/cancellations",
+    response_model=Envelope[BookingCancelled],
+    summary="YouCanBookMe cancellation webhook: refund by the policy",
+    description="Receives a booking page's cancellation webhook, checks the"
+    " shared secret in X-Booking-Webhook-Secret (401 otherwise), and refunds a"
+    " paid booking through Stripe by its type's cancellation policy, recording"
+    " the rule and amount. A repeated delivery refunds nothing more; a booking"
+    " not made through the API is acknowledged and left alone. Intentionally"
+    " public: the shared secret gates it, the only credential YouCanBookMe can"
+    " present.",
+    include_in_schema=False,
+)
+async def youcanbookme_cancellation(
+    request: Request,
+    payload: BookingCancellation = Body(..., embed=False),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[BookingCancelled]:
+    """Refund the cancelled booking once, by the policy."""
+    if not _secret_matches(request.headers.get(SECRET_HEADER)):
+        raise api_error(401, "unauthorized", "Invalid webhook secret")
+    booking = (
+        await session.execute(
+            select(Booking)
+            .where(Booking.youcanbookme_booking_id == payload.booking_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if booking is None:
+        return success_envelope(
+            BookingCancelled(booking_id=payload.booking_id, outcome="unknown"),
+            count=1,
+            total=1,
+        )
+    if booking.refund_rule is not None:
+        return success_envelope(
+            BookingCancelled(
+                booking_id=payload.booking_id,
+                outcome="already",
+                rule=booking.refund_rule,
+                refund_amount=booking.refund_amount,
+            ),
+            count=1,
+            total=1,
+        )
+    paid = booking.status == svc.PAID and bool(booking.payment_intent_id)
+    policy = await svc.refund_policy(session, booking.type_id)
+    rule, amount = svc.refund_for(
+        amount=(booking.amount or 0) if paid else 0,
+        starts_at=booking.starts_at,
+        cancelled_at=dt.datetime.now(dt.UTC),
+        policy=policy,
+    )
+    if amount > 0 and booking.payment_intent_id:
+        stripe = get_stripe()
+        if stripe is None:
+            _log.error(
+                "%s refund for %s: no Stripe key", LOG_FAILURE, payload.booking_id
+            )
+            raise api_error(503, "refund_unavailable", "Refunds are not set up")
+        try:
+            await stripe.refund(
+                booking.payment_intent_id,
+                amount=amount,
+                key=f"booking-{booking.id}-refund",
+            )
+        except StripeError as exc:
+            await session.rollback()
+            _log.error(
+                "%s refund for %s not made: %s", LOG_FAILURE, payload.booking_id, exc
+            )
+            raise api_error(
+                502, "refund_failed", "The refund could not be made"
+            ) from exc
+    booking.refund_rule = rule
+    booking.refund_amount = amount
+    booking.status = svc.REFUNDED if amount > 0 else svc.CANCELLED
+    await session.commit()
+    _log.info(
+        "%s booking %s cancelled: %s refund of %d",
+        LOG_SUCCESS,
+        payload.booking_id,
+        rule,
+        amount,
+    )
+    return success_envelope(
+        BookingCancelled(
+            booking_id=payload.booking_id,
+            outcome="handled",
+            rule=rule,
+            refund_amount=amount,
+        ),
+        count=1,
+        total=1,
+    )

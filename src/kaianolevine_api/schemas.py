@@ -2792,6 +2792,29 @@ class BookingPaymentStarted(BaseModel):
     currency: str = Field(..., description="ISO currency code, lower case.")
 
 
+class BookingCancellation(BaseModel):
+    """YouCanBookMe's cancellation webhook, as its payload template sends it."""
+
+    booking_id: str = Field(
+        ..., min_length=1, max_length=100, description="YouCanBookMe's {BOOKING-ID}."
+    )
+
+
+class BookingCancelled(BaseModel):
+    """What a cancellation did: the refund rule applied and its amount."""
+
+    booking_id: str = Field(..., description="YouCanBookMe's booking id.")
+    outcome: str = Field(
+        ...,
+        description="handled: recorded now; already: an earlier delivery was; "
+        "unknown: no booking made through the API has this id.",
+    )
+    rule: str | None = Field(default=None, description="full, late or none.")
+    refund_amount: int | None = Field(
+        default=None, description="Refunded, in the currency's smallest unit."
+    )
+
+
 class BookingConfirmed(BaseModel):
     """A booking made: YouCanBookMe has sent its confirmation."""
 

@@ -91,14 +91,20 @@ class StripePayments:
         self._transport = transport
 
     async def _call(
-        self, method: str, path: str, data: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        data: dict[str, Any] | None = None,
+        *,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
         async with httpx.AsyncClient(
             timeout=TIMEOUT, transport=self._transport, auth=(self._key, "")
         ) as client:
             try:
                 response = await client.request(
-                    method, f"{self._base_url}{path}", data=data
+                    method, f"{self._base_url}{path}", data=data, headers=headers
                 )
             except httpx.HTTPError as exc:
                 raise StripeError(f"{method} {path}: {type(exc).__name__}") from None
@@ -138,6 +144,17 @@ class StripePayments:
         return _intent(
             await self._call("POST", f"/payment_intents/{intent_id}/capture")
         )
+
+    async def refund(self, intent_id: str, *, amount: int, key: str) -> str:
+        """Refund ``amount`` of a captured PaymentIntent; the refund's id.
+        ``key`` is Stripe's idempotency key, so a repeat refunds once."""
+        body = await self._call(
+            "POST",
+            "/refunds",
+            {"payment_intent": intent_id, "amount": amount},
+            idempotency_key=key,
+        )
+        return str(body["id"])
 
     async def cancel(self, intent_id: str) -> Intent:
         """Release an authorization; nothing is charged."""

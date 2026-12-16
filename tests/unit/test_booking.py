@@ -19,6 +19,7 @@ from kaianolevine_api.services.booking import (
     flag_name,
     load_config,
     offered,
+    refund_for,
 )
 from kaianolevine_api.services.youcanbookme import (
     Slot,
@@ -166,6 +167,13 @@ def test_the_booking_types_in_this_deploy_are_valid() -> None:
     kind = config.types["wcs-you-come-to-me"]
     assert kind.youcanbookme_subdomain == "kaiano-wcs-youcometome"
     assert config.people[kind.person].time_zone == "America/Chicago"
+
+
+def test_the_convention_type_is_its_own_page() -> None:
+    config = load_config()
+    kind = config.types["wcs-convention"]
+    assert kind.youcanbookme_subdomain == "kaiano-wcs-convention"
+    assert kind.person == "kaiano"
 
 
 def test_the_general_meeting_type_is_its_own_page() -> None:
@@ -323,3 +331,31 @@ def test_a_price_option_is_a_slug_a_label_and_a_whole_amount() -> None:
     ):
         with pytest.raises(ValueError):
             PriceOption(**bad)
+
+
+def test_a_cancellation_refunds_by_the_notice_given() -> None:
+    policy = RefundPolicy(refund_notice_hours=24, late_refund_percent=50)
+    start = dt.datetime(2026, 12, 18, 15, tzinfo=dt.UTC)
+
+    def at(hours_before: float) -> tuple[str, int]:
+        return refund_for(
+            amount=7001,
+            starts_at=start,
+            cancelled_at=start - dt.timedelta(hours=hours_before),
+            policy=policy,
+        )
+
+    assert at(24) == ("full", 7001)
+    assert at(48) == ("full", 7001)
+    assert at(23.9) == ("late", 3500)
+    assert at(-1) == ("late", 3500)
+    no_late = RefundPolicy(refund_notice_hours=24, late_refund_percent=0)
+    assert refund_for(
+        amount=7000, starts_at=start, cancelled_at=start, policy=no_late
+    ) == ("none", 0)
+    assert refund_for(
+        amount=0,
+        starts_at=start,
+        cancelled_at=start - dt.timedelta(days=9),
+        policy=policy,
+    ) == ("none", 0)
