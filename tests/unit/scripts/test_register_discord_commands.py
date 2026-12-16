@@ -25,23 +25,29 @@ def _client(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_the_command_is_registered_on_the_channels_server() -> None:
+def test_both_commands_are_registered_on_the_channels_server() -> None:
     calls: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
         if request.method == "GET":
             return httpx.Response(200, json={"id": "chan-1", "guild_id": "g-1"})
-        return httpx.Response(201, json={"id": "cmd-1", "name": "task"})
+        name = json.loads(request.content)["name"]
+        return httpx.Response(201, json={"id": f"cmd-{name}", "name": name})
 
-    answer = script.register(ENV, dry_run=False, http=_client(handler))
+    answers = script.register(ENV, dry_run=False, http=_client(handler))
 
-    assert answer == {"id": "cmd-1", "name": "task"}
+    assert answers == [
+        {"id": "cmd-task", "name": "task"},
+        {"id": "cmd-song", "name": "song"},
+    ]
     assert calls[0].url.path == "/api/v10/channels/chan-1"
-    assert calls[1].url.path == "/api/v10/applications/app-1/guilds/g-1/commands"
-    sent = json.loads(calls[1].content)
-    assert sent["name"] == "task"
-    assert [o["name"] for o in sent["options"]] == ["text"]
+    commands = "/api/v10/applications/app-1/guilds/g-1/commands"
+    assert [c.url.path for c in calls[1:]] == [commands, commands]
+    sent = [json.loads(c.content) for c in calls[1:]]
+    assert [c["name"] for c in sent] == ["task", "song"]
+    assert all([o["name"] for o in c["options"]] == ["text"] for c in sent)
+    assert all(c["options"][0]["required"] for c in sent)
 
 
 def test_a_dry_run_registers_nothing() -> None:
@@ -51,8 +57,9 @@ def test_a_dry_run_registers_nothing() -> None:
         methods.append(request.method)
         return httpx.Response(200, json={"guild_id": "g-1"})
 
-    answer = script.register(ENV, dry_run=True, http=_client(handler))
-    assert answer["dry_run"] is True
+    answers = script.register(ENV, dry_run=True, http=_client(handler))
+    assert [a["command"]["name"] for a in answers] == ["task", "song"]
+    assert all(a["dry_run"] is True for a in answers)
     assert methods == ["GET"]
 
 
@@ -60,7 +67,22 @@ def test_the_command_matches_what_the_api_answers() -> None:
     from kaianolevine_api.services import discord_interactions
 
     assert script.COMMAND["name"] == discord_interactions.COMMAND
-    assert script.COMMAND["options"][0]["name"] == discord_interactions.TEXT_OPTION
+    assert script.SONG_COMMAND["name"] == discord_interactions.SONG_COMMAND
+    for command in script.COMMANDS:
+        assert command["options"][0]["name"] == discord_interactions.TEXT_OPTION
+
+
+def test_a_refused_song_command_is_named() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"guild_id": "g-1"})
+        name = json.loads(request.content)["name"]
+        if name == "song":
+            return httpx.Response(400, text="bad option")
+        return httpx.Response(201, json={"name": name})
+
+    with pytest.raises(script.RegistrationError, match="registering /song: 400"):
+        script.register(ENV, dry_run=False, http=_client(handler))
 
 
 def test_a_missing_setting_is_named() -> None:

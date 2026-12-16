@@ -3,19 +3,25 @@ catalog as have, think (a near match the owner settles) or dont."""
 
 from __future__ import annotations
 
+import json
 import uuid
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from identity.apikey import API_KEY_ISSUER
 from identity.types import VerifiedSubject
 from sqlalchemy import select
 
 from kaianolevine_api import auth as auth_mod
 from kaianolevine_api import identity_registry
+from kaianolevine_api.config import get_settings
 from kaianolevine_api.models import DiscoverySighting, DiscoverySong
 from kaianolevine_api.routers import discovery as discovery_router
+from kaianolevine_api.services import discord_interactions as interactions
+from kaianolevine_api.services import task_dispatch
 from kaianolevine_api.services.spotify_catalog import SpotifyCatalog
 
 SIGHTINGS = "/v1/discovery/sightings"
@@ -353,3 +359,146 @@ async def test_the_song_logger_records_sightings_and_nothing_else(
     assert (
         await client.post("/v1/notify", json={"content": "hello"})
     ).status_code == 403
+
+
+# ── /song in Discord: the same reading and recording, from the task channel ──
+
+OWNER = "111"
+CHANNEL = "222"
+SIGNER = Ed25519PrivateKey.generate()
+INTERACTIONS = "/v1/discord/interactions"
+
+
+@pytest.fixture
+def discord(monkeypatch):
+    """The owner and channel set, and the reply's edits caught, not sent."""
+    public = SIGNER.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+    monkeypatch.setenv("DISCORD_PUBLIC_KEY", public)
+    monkeypatch.setenv("DISCORD_APPLICATION_ID", "app-1")
+    monkeypatch.setenv("DISCORD_OWNER_USER_ID", OWNER)
+    monkeypatch.setenv("DISCORD_TASK_CHANNEL_ID", CHANNEL)
+    get_settings.cache_clear()
+    edited = AsyncMock(return_value=True)
+    monkeypatch.setattr(interactions, "edit_reply", edited)
+    yield edited
+    get_settings.cache_clear()
+
+
+def _song(text: str, user: str = OWNER, channel: str = CHANNEL) -> dict:
+    raw = json.dumps(
+        {
+            "id": "7001",
+            "type": interactions.APPLICATION_COMMAND,
+            "token": "tok-7001",
+            "channel_id": channel,
+            "member": {"user": {"id": user}},
+            "data": {
+                "name": "song",
+                "options": [{"name": "text", "type": 3, "value": text}],
+            },
+        }
+    ).encode()
+    timestamp = "1765580000"
+    return {
+        "content": raw,
+        "headers": {
+            "X-Signature-Ed25519": SIGNER.sign(timestamp.encode() + raw).hex(),
+            "X-Signature-Timestamp": timestamp,
+            "Content-Type": "application/json",
+        },
+    }
+
+
+async def _sources(db_session) -> list[str]:
+    rows = await db_session.execute(select(DiscoverySighting.source))
+    return sorted(rows.scalars().all())
+
+
+async def test_song_records_each_song_and_says_what_it_logged(
+    client, spotify, discord, db_session
+) -> None:
+    await _play(client, "Adorn", "Miguel")
+    text = "\n".join(
+        [
+            "Golden Hour - JVKE",
+            f"https://open.spotify.com/track/{TRACK}",
+            f"https://open.spotify.com/playlist/{PLAYLIST}",
+        ]
+    )
+    response = await client.post(INTERACTIONS, **_song(text))
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"type": interactions.DEFERRED_CHANNEL_MESSAGE}
+    assert await _sources(db_session) == ["discord", "spotify", "spotify", "spotify"]
+    kwargs = discord.await_args.kwargs
+    assert kwargs["token"] == "tok-7001"
+    assert kwargs["content"] == (
+        "Logged 4:\n"
+        "• Golden Hour – JVKE (dont)\n"
+        "• Adorn – Miguel (have)\n"
+        "• Temple – Thomas Gold (dont)\n"
+        "• Ghosts – Banners (dont)"
+    )
+
+
+async def test_song_lists_each_line_it_could_not_read(
+    client, spotify, discord, db_session
+) -> None:
+    text = "a line with nothing in it\nhttps://open.spotify.com/track/0000000000000000000000"
+    await client.post(INTERACTIONS, **_song(text))
+
+    assert await _sources(db_session) == []
+    content = discord.await_args.kwargs["content"]
+    assert content.startswith("Nothing logged.\nNot read 2:\n")
+    assert "• a line with nothing in it — no song found in the line" in content
+    assert "0000000000000000000000 — Spotify:" in content
+
+
+async def test_song_from_anyone_else_or_another_channel_records_nothing(
+    client, spotify, discord, db_session
+) -> None:
+    for signed in (
+        _song("Golden Hour - JVKE", user="999"),
+        _song("Golden Hour - JVKE", channel="999"),
+    ):
+        response = await client.post(INTERACTIONS, **signed)
+        data = response.json()
+        assert data["type"] == interactions.CHANNEL_MESSAGE
+        assert data["data"]["flags"] == interactions.EPHEMERAL
+
+    assert await _sources(db_session) == []
+    discord.assert_not_awaited()
+
+
+async def test_song_with_empty_text_records_nothing(
+    client, spotify, discord, db_session
+) -> None:
+    response = await client.post(INTERACTIONS, **_song("   "))
+
+    assert response.json()["data"]["content"] == "Nothing to log."
+    assert await _sources(db_session) == []
+    discord.assert_not_awaited()
+
+
+async def test_task_still_files_a_task_alongside_song(client, discord) -> None:
+    raw = json.loads(_song("x")["content"])
+    raw["data"]["name"] = "task"
+    raw["data"]["options"][0]["value"] = "Fix it"
+    body = json.dumps(raw).encode()
+    timestamp = "1765580000"
+    with patch.object(
+        task_dispatch, "dispatch_task", AsyncMock(return_value={"message_id": "m"})
+    ) as sent:
+        response = await client.post(
+            INTERACTIONS,
+            content=body,
+            headers={
+                "X-Signature-Ed25519": SIGNER.sign(timestamp.encode() + body).hex(),
+                "X-Signature-Timestamp": timestamp,
+                "Content-Type": "application/json",
+            },
+        )
+
+    assert response.json() == {"type": interactions.DEFERRED_CHANNEL_MESSAGE}
+    assert sent.await_args.args[0].draft.title == "Fix it"
+    discord.assert_not_awaited()

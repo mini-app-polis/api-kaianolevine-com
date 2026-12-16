@@ -1,4 +1,4 @@
-"""Discord's interactions endpoint: the owner's ``/task`` command.
+"""Discord's interactions endpoint: the owner's ``/task`` and ``/song`` commands.
 
 Discord posts every use of the application's slash commands here, signed
 with the application's Ed25519 key (``X-Signature-Ed25519`` over
@@ -21,6 +21,13 @@ credential, so it is never stored: it is held in this process's memory until
 the id comes back or its 15 minutes are up. The API runs one replica; a
 restart in between leaves the reply unedited, and the task is filed all the
 same.
+
+``/song text:<songs>`` logs song sightings from the text, read and recorded
+exactly as ``POST /v1/discovery/sightings/text`` does (``source="discord"``
+for typed lines). Spotify lookups can outlast Discord's three seconds, so the
+answer is deferred and the reply is edited, once the songs are recorded, to
+name each one with its state and each line that gave none. The same owner and
+channel rule applies.
 """
 
 from __future__ import annotations
@@ -43,9 +50,16 @@ log = get_logger()
 
 DISCORD_API = "https://discord.com/api/v10"
 
-#: The command, and its one option.
+#: The commands, and their one option.
 COMMAND = "task"
+SONG_COMMAND = "song"
 TEXT_OPTION = "text"
+
+#: Where a typed /song line is logged as coming from.
+SONG_SOURCE = "discord"
+
+#: The longest message Discord accepts.
+MESSAGE_LIMIT = 2000
 
 #: Interaction types Discord sends, and response types this sends back.
 PING = 1
@@ -84,19 +98,24 @@ def verify_signature(
 
 @dataclass(frozen=True)
 class TaskCommand:
-    """A ``/task`` use, as far as filing it needs."""
+    """A ``/task`` or ``/song`` use, as far as answering it needs."""
 
     interaction_id: str
     token: str
     user_id: str
     channel_id: str
     text: str
+    name: str = COMMAND
 
 
 def read_command(interaction: dict[str, Any]) -> TaskCommand | None:
-    """The ``/task`` command an interaction carries, or None for anything else."""
+    """The ``/task`` or ``/song`` command an interaction carries, or None for
+    anything else."""
     data = interaction.get("data") or {}
-    if interaction.get("type") != APPLICATION_COMMAND or data.get("name") != COMMAND:
+    if interaction.get("type") != APPLICATION_COMMAND or data.get("name") not in (
+        COMMAND,
+        SONG_COMMAND,
+    ):
         return None
     text = next(
         (
@@ -118,6 +137,7 @@ def read_command(interaction: dict[str, Any]) -> TaskCommand | None:
         user_id=str(user.get("id") or ""),
         channel_id=str(channel or ""),
         text=text.strip(),
+        name=str(data.get("name")),
     )
 
 
@@ -185,28 +205,71 @@ def filed_text(task_id: str, title: str) -> str:
     return f"Filed {task_id} · {title}" if title else f"Filed {task_id}"
 
 
-async def announce_filed(
-    settings: Settings, *, token: str, task_id: str, title: str
+async def edit_reply(
+    settings: Settings, *, token: str, content: str, about: str
 ) -> bool:
-    """Edit the deferred reply to name the task. Logs, never raises."""
+    """Edit a deferred reply to say ``content``; ``about`` names it in the logs,
+    never the token. Logs, never raises."""
     application = (settings.DISCORD_APPLICATION_ID or "").strip()
     if not application:
         log.warning(
-            "discord: no DISCORD_APPLICATION_ID; reply for %s not edited", task_id
+            "discord: no DISCORD_APPLICATION_ID; reply for %s not edited", about
         )
         return False
     url = f"{DISCORD_API}/webhooks/{application}/{token}/messages/@original"
     try:
         async with httpx.AsyncClient(timeout=settings.HTTP_CLIENT_TIMEOUT_SECS) as http:
-            response = await http.patch(
-                url, json={"content": filed_text(task_id, title)}
-            )
+            response = await http.patch(url, json={"content": content})
     except httpx.HTTPError as exc:
-        log.warning("discord: reply for %s not edited: %s", task_id, exc)
+        # The exception's text names the URL, and the URL holds the token.
+        log.warning("discord: reply for %s not edited: %s", about, type(exc).__name__)
         return False
     if response.status_code >= 400:
-        log.warning(
-            "discord: reply for %s not edited: %s", task_id, response.status_code
-        )
+        log.warning("discord: reply for %s not edited: %s", about, response.status_code)
         return False
     return True
+
+
+async def announce_filed(
+    settings: Settings, *, token: str, task_id: str, title: str
+) -> bool:
+    """Edit the deferred reply to name the task. Logs, never raises."""
+    return await edit_reply(
+        settings, token=token, content=filed_text(task_id, title), about=task_id
+    )
+
+
+#: The longest one entry of /song's reply runs; a longer one is cut.
+ENTRY_LIMIT = 200
+
+
+def _entry(text: str) -> str:
+    text = " ".join(text.split())
+    return f"• {text}" if len(text) <= ENTRY_LIMIT else f"• {text[:ENTRY_LIMIT]}…"
+
+
+def songs_text(
+    recorded: list[tuple[str, str, str]], unread: list[tuple[str, str]]
+) -> str:
+    """What /song's reply says: each song logged, as (title, artist, state),
+    and each line read as no song, as (line, reason). Kept to one Discord
+    message: what does not fit is counted, not shown."""
+    entries: list[str] = []
+    if recorded:
+        entries.append(f"Logged {len(recorded)}:")
+        entries.extend(_entry(f"{t} – {a} ({state})") for t, a, state in recorded)
+    else:
+        entries.append("Nothing logged.")
+    if unread:
+        entries.append(f"Not read {len(unread)}:")
+        entries.extend(_entry(f"{line} — {reason}") for line, reason in unread)
+    items = [e.startswith("• ") for e in entries]
+    shown: list[str] = []
+    for i, entry in enumerate(entries):
+        after = sum(items[i + 1 :])
+        room = len(f"\n…and {after} more left out.") if after else 0
+        if len("\n".join([*shown, entry])) + room > MESSAGE_LIMIT:
+            shown.append(f"…and {sum(items[i:])} more left out.")
+            break
+        shown.append(entry)
+    return "\n".join(shown)

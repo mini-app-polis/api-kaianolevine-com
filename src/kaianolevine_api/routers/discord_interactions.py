@@ -1,9 +1,9 @@
-"""``POST /v1/discord/interactions``: Discord's calls for the ``/task`` command.
+"""``POST /v1/discord/interactions``: Discord's calls for ``/task`` and ``/song``.
 
 Public, like the other webhooks: Discord's Ed25519 request signature gates
 it, not a bearer token, and an unsigned or wrongly signed call is a 401.
 Answers are Discord's own interaction responses, not the API's envelope.
-See services/discord_interactions.py for what the command does.
+See services/discord_interactions.py for what the commands do.
 """
 
 from __future__ import annotations
@@ -11,27 +11,60 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request
+from mini_app_polis.logger import get_logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
 from ..database import get_db_session
 from ..schemas import api_error
 from ..services import discord_interactions as interactions
-from ..services import job_queue, task_dispatch, task_requests
+from ..services import discovery, job_queue, task_dispatch, task_requests
+from . import discovery as discovery_router
 
 router = APIRouter()
+_log = get_logger()
+
+
+async def log_songs(
+    app: FastAPI, settings: Settings, command: interactions.TaskCommand
+) -> None:
+    """Record /song's text, then edit the deferred reply to say what was
+    logged. Runs after Discord has its answer, in a session of its own."""
+    sessions = app.dependency_overrides.get(get_db_session, get_db_session)()
+    about = f"/song {command.interaction_id}"
+    try:
+        session = await anext(sessions)
+        songs, unread = await discovery.record_text(
+            session,
+            command.text,
+            spotify=discovery_router.get_spotify_catalog(),
+            source=interactions.SONG_SOURCE,
+        )
+        content = interactions.songs_text(
+            [(s.title, s.artist, s.state) for s in songs],
+            [(u.line, u.reason) for u in unread],
+        )
+    except Exception:
+        _log.exception("discord: %s failed", about)
+        content = "Nothing was logged: something went wrong. Try again."
+    finally:
+        await sessions.aclose()
+    await interactions.edit_reply(
+        settings, token=command.token, content=content, about=about
+    )
 
 
 @router.post(
     "/discord/interactions",
-    summary="Discord interactions: the owner's /task command",
+    summary="Discord interactions: the owner's /task and /song commands",
     description=(
         "Discord's interactions endpoint. Verifies X-Signature-Ed25519 over "
         "the timestamp and raw body with DISCORD_PUBLIC_KEY (401 otherwise), "
-        "answers PING, and files /task's text as a task (source discord) when "
-        "the owner uses it in the task channel. Intentionally public: "
-        "Discord's request signature gates it, not a bearer token."
+        "answers PING, files /task's text as a task (source discord) and logs "
+        "/song's text as song sightings, when the owner uses them in the task "
+        "channel. Intentionally public: Discord's request signature gates it, "
+        "not a bearer token."
     ),
     response_model=interactions.InteractionResponse,
     response_model_exclude_none=True,
@@ -39,6 +72,7 @@ router = APIRouter()
 )
 async def discord_interactions(
     request: Request,
+    background: BackgroundTasks,
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_db_session),
 ) -> interactions.InteractionResponse:
@@ -72,6 +106,8 @@ async def discord_interactions(
         return interactions.InteractionResponse.model_validate(
             interactions.message("Unknown command.", private=True)
         )
+    if command.name == interactions.SONG_COMMAND:
+        return _song(request, background, settings, command)
     if not interactions.allowed(command, settings):
         return interactions.InteractionResponse.model_validate(
             interactions.message(
@@ -112,6 +148,30 @@ async def discord_interactions(
         return interactions.InteractionResponse.model_validate(
             interactions.message("The task was not filed: try again.", private=True)
         )
+    return interactions.InteractionResponse.model_validate(
+        {"type": interactions.DEFERRED_CHANNEL_MESSAGE}
+    )
+
+
+def _song(
+    request: Request,
+    background: BackgroundTasks,
+    settings: Settings,
+    command: interactions.TaskCommand,
+) -> interactions.InteractionResponse:
+    """Refuse, or defer the answer and log the songs after it."""
+    if not interactions.allowed(command, settings):
+        return interactions.InteractionResponse.model_validate(
+            interactions.message(
+                "Only the board's owner can log songs, in the task channel.",
+                private=True,
+            )
+        )
+    if not command.text:
+        return interactions.InteractionResponse.model_validate(
+            interactions.message("Nothing to log.", private=True)
+        )
+    background.add_task(log_songs, request.app, settings, command)
     return interactions.InteractionResponse.model_validate(
         {"type": interactions.DEFERRED_CHANNEL_MESSAGE}
     )

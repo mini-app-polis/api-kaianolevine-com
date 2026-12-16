@@ -56,7 +56,7 @@ Route groups:
 - `/v1/ingest` — set ingestion endpoint
 - `/v1/webhooks/github` — GitHub org webhook; filters deliveries by event, action and branch before forwarding to Discord (signature-verified)
 - `/v1/webhooks/doppler` — Doppler `config.secrets.update` webhook; stores the changed secret names, never values (signature-verified)
-- `/v1/discord/interactions` — Discord's interactions endpoint for the owner's `/task` command: files the typed text as a task (source `discord`, key `discord.<interaction id>`, no model call), answers "thinking…", and edits the reply to name the task once its id is minted. Only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID`; signature-verified
+- `/v1/discord/interactions` — Discord's interactions endpoint for the owner's `/task` and `/song` commands. `/task` files the typed text as a task (source `discord`, key `discord.<interaction id>`, no model call), answers "thinking…", and edits the reply to name the task once its id is minted. `/song` logs song sightings from the text exactly as `POST /v1/discovery/sightings/text` does (typed lines as source `discord`), answers "thinking…", and edits the reply to name each song logged with its state and each line it could not read. Only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID`; signature-verified
 - `/v1/webhooks/sentry` — Sentry internal-integration issue webhook; opens, reopens and closes one GitHub Issue per production Sentry issue (signature-verified)
 - `/v1/notify` — ad-hoc Discord notifications for cogs and scripts
 - `/v1/contact` — public contact form (CORS + Turnstile gated)
@@ -420,7 +420,7 @@ Required environment variables:
   `code-reviewer` role, without `notifier`.
 - `DISCORD_PUBLIC_KEY`, `DISCORD_APPLICATION_ID`, `DISCORD_OWNER_USER_ID`,
   `DISCORD_TASK_CHANNEL_ID` — optional; the Discord application behind
-  `/task`. The command itself is registered once, by a person, with
+  `/task` and `/song`. The commands themselves are registered once, by a person, with
   `scripts/register_discord_commands.py` under the `owner-session`
   Doppler project, which holds `DISCORD_BOT_TOKEN` (never the service's).
 
@@ -468,7 +468,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `POST /v1/webhooks/github` | GitHub org webhook. Gated by `X-Hub-Signature-256` over the raw body — the only credential GitHub can present — not by a bearer token. Signed with `GITHUB_WEBHOOK_SECRET`, or `GITHUB_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. |
 | `POST /v1/webhooks/doppler` | Doppler's secrets.update webhook. Gated by `X-Doppler-Signature` over the raw body, signed with `DOPPLER_WEBHOOK_SECRET`, or `DOPPLER_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. Stores names only. |
 | `POST /v1/webhooks/sentry` | Sentry's issue webhook, from the internal integration. Gated by `Sentry-Hook-Signature` (hex HMAC-SHA256 over the raw body) with the integration's client secret, `SENTRY_WEBHOOK_SECRET`. Reads each new issue's latest event with `SENTRY_API_TOKEN` where set. |
-| `POST /v1/discord/interactions` | Discord's interactions endpoint for `/task`. Gated by `X-Signature-Ed25519` (Ed25519 over `X-Signature-Timestamp` and the raw body) with `DISCORD_PUBLIC_KEY`, the only credential Discord presents; only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID` may file a task. |
+| `POST /v1/discord/interactions` | Discord's interactions endpoint for `/task` and `/song`. Gated by `X-Signature-Ed25519` (Ed25519 over `X-Signature-Timestamp` and the raw body) with `DISCORD_PUBLIC_KEY`, the only credential Discord presents; only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID` may file a task or log songs. |
 | `GET /health`, `GET /version`, `GET /` | Platform endpoints. `/` redirects to `/docs`. |
 
 Client parity is maintained with `mini_app_polis.api.KaianoApiClient`,

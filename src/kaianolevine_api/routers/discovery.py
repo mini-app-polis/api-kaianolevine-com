@@ -37,13 +37,11 @@ from ..schemas import (
     SightingCreate,
     SightingsText,
     SightingsTextResult,
-    UnreadLine,
     api_error,
     success_envelope,
 )
 from ..services import discovery as svc
-from ..services.discovery_text import read_text
-from ..services.spotify_catalog import SpotifyCatalog, SpotifyCatalogError
+from ..services.spotify_catalog import SpotifyCatalog
 
 router = APIRouter()
 _log = logger_mod.get_logger()
@@ -104,47 +102,14 @@ async def record_sightings_text(
 ) -> Envelope[SightingsTextResult]:
     """Read every line, look Spotify links up, and record each song once per
     line it came from."""
-    spotify = get_spotify_catalog()
-    found: list[tuple[str, str, str]] = []
-    unread: list[UnreadLine] = []
-    for line in read_text(payload.text):
-        source = line.source or payload.source
-        try:
-            if line.kind == "song" and line.title and line.artist:
-                found.append((line.title, line.artist, source))
-            elif line.kind == "spotify_track" and line.ref:
-                track = await spotify.track(line.ref)
-                found.append((track.title, track.artist, source))
-            elif line.kind == "spotify_playlist" and line.ref:
-                tracks = await spotify.playlist(line.ref)
-                if not tracks:
-                    unread.append(UnreadLine(line=line.raw, reason="empty playlist"))
-                found.extend((t.title, t.artist, source) for t in tracks)
-            else:
-                unread.append(
-                    UnreadLine(line=line.raw, reason="no song found in the line")
-                )
-        except SpotifyCatalogError as exc:
-            unread.append(UnreadLine(line=line.raw, reason=f"Spotify: {exc}"))
-    resolver = svc.Resolver(session)
-    songs = []
-    for title, artist, source in found:
-        song = await svc.record_sighting(
-            session,
-            SightingCreate(
-                title=title[:300],
-                artist=artist[:300],
-                source=source,
-                sighted_at=payload.sighted_at,
-                context=payload.context,
-            ),
-            resolver,
-        )
-        songs.append(song)
-    await svc.refresh_unowned(session, resolver)
-    await session.commit()
-    for song in songs:
-        await session.refresh(song)
+    songs, unread = await svc.record_text(
+        session,
+        payload.text,
+        spotify=get_spotify_catalog(),
+        source=payload.source,
+        sighted_at=payload.sighted_at,
+        context=payload.context,
+    )
     data = SightingsTextResult(recorded=[svc.song_out(s) for s in songs], unread=unread)
     _log.info(
         "%s discovery text: %d songs, %d lines unread",

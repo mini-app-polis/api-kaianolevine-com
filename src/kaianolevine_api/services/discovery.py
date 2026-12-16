@@ -37,10 +37,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import DiscoverySighting, DiscoverySong, LibraryFile, TrackCatalog
 from ..schemas import (
     DiscoveryCandidate,
+    DiscoveryContext,
     DiscoverySongOut,
     IngestTrack,
     SightingCreate,
+    UnreadLine,
 )
+from .discovery_text import read_text
 from .reconciliation import CatalogMatcher, track_keys
 from .song_identity import (
     catalog_artist,
@@ -49,6 +52,7 @@ from .song_identity import (
     loose_title_key,
     main_artist_key,
 )
+from .spotify_catalog import SpotifyCatalog, SpotifyCatalogError
 
 #: A version in brackets of any kind, or after " - ": "Song (Remix)",
 #: "Song [Clean]", "Song <Intro Cut>", "Song - Radio Edit".
@@ -299,6 +303,63 @@ async def refresh_unowned(
         changed += song.state != before
     await session.flush()
     return changed
+
+
+async def record_text(
+    session: AsyncSession,
+    text: str,
+    *,
+    spotify: SpotifyCatalog,
+    source: str = "text",
+    sighted_at: dt.datetime | None = None,
+    context: DiscoveryContext | None = None,
+) -> tuple[list[DiscoverySong], list[UnreadLine]]:
+    """Record the songs in text and commit: one song a line ('Title - Artist'),
+    Spotify track or playlist links, or Shazam shares. A typed line is logged
+    under ``source``; a link or share under its own. Returns each song
+    recorded, in the order of the text, and each line that gave none, with
+    why."""
+    found: list[tuple[str, str, str]] = []
+    unread: list[UnreadLine] = []
+    for line in read_text(text):
+        line_source = line.source or source
+        try:
+            if line.kind == "song" and line.title and line.artist:
+                found.append((line.title, line.artist, line_source))
+            elif line.kind == "spotify_track" and line.ref:
+                track = await spotify.track(line.ref)
+                found.append((track.title, track.artist, line_source))
+            elif line.kind == "spotify_playlist" and line.ref:
+                tracks = await spotify.playlist(line.ref)
+                if not tracks:
+                    unread.append(UnreadLine(line=line.raw, reason="empty playlist"))
+                found.extend((t.title, t.artist, line_source) for t in tracks)
+            else:
+                unread.append(
+                    UnreadLine(line=line.raw, reason="no song found in the line")
+                )
+        except SpotifyCatalogError as exc:
+            unread.append(UnreadLine(line=line.raw, reason=f"Spotify: {exc}"))
+    resolver = Resolver(session)
+    songs = []
+    for title, artist, line_source in found:
+        song = await record_sighting(
+            session,
+            SightingCreate(
+                title=title[:300],
+                artist=artist[:300],
+                source=line_source,
+                sighted_at=sighted_at,
+                context=context or DiscoveryContext(),
+            ),
+            resolver,
+        )
+        songs.append(song)
+    await refresh_unowned(session, resolver)
+    await session.commit()
+    for song in songs:
+        await session.refresh(song)
+    return songs, unread
 
 
 def answer(song: DiscoverySong, has_it: bool) -> bool:
