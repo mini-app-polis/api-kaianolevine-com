@@ -2595,9 +2595,9 @@ class DiscoveryCandidate(BaseModel):
 class DiscoverySongOut(BaseModel):
     """A discovered song, its state and its sightings so far."""
 
-    id: uuid.UUID
-    title: str
-    artist: str
+    id: uuid.UUID = Field(..., description="The song's id.")
+    title: str = Field(..., description="Song title, as first logged.")
+    artist: str = Field(..., description="Song artist, as first logged.")
     state: DiscoveryState = Field(
         ...,
         description="have: the catalog holds it; think: a near match to settle; "
@@ -2614,9 +2614,9 @@ class DiscoverySongOut(BaseModel):
     )
     skipped: bool = Field(..., description="Skipped off the to-buy list.")
     skip_note: str | None = Field(default=None, description="Why it was skipped.")
-    sighting_count: int = Field(..., ge=0)
-    first_sighted_at: dt.datetime
-    last_sighted_at: dt.datetime
+    sighting_count: int = Field(..., ge=0, description="Times it has been heard.")
+    first_sighted_at: dt.datetime = Field(..., description="When first heard.")
+    last_sighted_at: dt.datetime = Field(..., description="When last heard.")
 
 
 class DiscoveryConfirm(BaseModel):
@@ -2643,21 +2643,21 @@ class BookingTypeOut(BaseModel):
     nothing of anyone else."""
 
     id: str = Field(..., description="The booking type's id.")
-    title: str
+    title: str = Field(..., description="What is booked, as the site shows it.")
     person: str = Field(..., description="The name of whom it is booked with.")
-    duration_minutes: int
+    duration_minutes: int = Field(..., description="How long a booking lasts.")
     time_zone: str = Field(..., description="The person's time zone.")
 
 
 class BookingSlot(BaseModel):
     """One time that can be booked."""
 
-    starts_at: dt.datetime
-    ends_at: dt.datetime
+    starts_at: dt.datetime = Field(..., description="When the booking would start.")
+    ends_at: dt.datetime = Field(..., description="When it would end.")
 
 
 class BookingAvailability(BaseModel):
     """A booking type and the times it can be booked, soonest first."""
 
-    type: BookingTypeOut
-    slots: list[BookingSlot]
+    type: BookingTypeOut = Field(..., description="The booking type.")
+    slots: list[BookingSlot] = Field(..., description="Bookable times, soonest first.")

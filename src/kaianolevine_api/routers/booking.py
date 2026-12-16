@@ -68,6 +68,8 @@ async def booking_availability(
     type_id: str,
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[BookingAvailability]:
+    """The type's open times with its rules applied; 404 for an unknown type,
+    502 when YouCanBookMe cannot be read."""
     config = svc.booking_config()
     kind = config.types.get(type_id)
     if kind is None:
