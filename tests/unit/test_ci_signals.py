@@ -187,15 +187,22 @@ def _settings() -> Settings:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("uv", "pnpm", "expected"),
-    [(200, 404, True), (404, 200, True), (404, 404, False), (502, 404, True)],
+    ("uv", "pnpm", "npm", "expected"),
+    [
+        (200, 404, 404, True),
+        (404, 200, 404, True),
+        (404, 404, 200, True),
+        (404, 404, 404, False),
+        (502, 404, 404, True),
+    ],
 )
 async def test_the_fixer_covers_a_repository_with_a_lock_it_knows(
-    uv: int, pnpm: int, expected: bool
+    uv: int, pnpm: int, npm: int, expected: bool
 ) -> None:
     with respx.mock:
         respx.get(f"{GH}/contents/uv.lock").mock(return_value=Response(uv))
         respx.get(f"{GH}/contents/pnpm-lock.yaml").mock(return_value=Response(pnpm))
+        respx.get(f"{GH}/contents/package-lock.json").mock(return_value=Response(npm))
         covers = await ci_signals.dependency_fix_covers(
             "mini-app-polis/db-ops", token="gh-test", settings=_settings()
         )
