@@ -1,0 +1,17 @@
+{
+  "bookingId" : null,
+  "createdAt" : 1797394277000,
+  "id" : "itt_afc88cfc-c99b-4ced-a958-8ccaf4e87f47",
+  "intentStatus" : "SETTING_UP",
+  "selections" : {
+    "appointmentTypeIds" : null,
+    "duration" : null,
+    "form" : null,
+    "location" : null,
+    "smsConsent" : null,
+    "startsAt" : null,
+    "teamMemberId" : null,
+    "timeZone" : null,
+    "units" : null
+  }
+}

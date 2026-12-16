@@ -2633,3 +2633,31 @@ class DiscoverySkip(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str | None = Field(default=None, max_length=1000, description="Why.")
+
+
+# --- Booking (VN-7) ---------------------------------------------------------
+
+
+class BookingTypeOut(BaseModel):
+    """What a booking flow shows of one booking type: its person's name and
+    nothing of anyone else."""
+
+    id: str = Field(..., description="The booking type's id.")
+    title: str
+    person: str = Field(..., description="The name of whom it is booked with.")
+    duration_minutes: int
+    time_zone: str = Field(..., description="The person's time zone.")
+
+
+class BookingSlot(BaseModel):
+    """One time that can be booked."""
+
+    starts_at: dt.datetime
+    ends_at: dt.datetime
+
+
+class BookingAvailability(BaseModel):
+    """A booking type and the times it can be booked, soonest first."""
+
+    type: BookingTypeOut
+    slots: list[BookingSlot]
