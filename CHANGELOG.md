@@ -1,3 +1,15 @@
+# [2.111.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.110.0...v2.111.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.20.0 ([5cabf62](https://github.com/mini-app-polis/api-kaianolevine-com/commit/5cabf62bb03876e6d03f2d1c30affc8f6c507641))
+
+
+### Features
+
+* add TIDAL owner sign-in that saves the refresh token to Doppler ([2a83254](https://github.com/mini-app-polis/api-kaianolevine-com/commit/2a832548bd0385f3703f6bc16cad5ee135b54c0f))
+
 # [2.110.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.109.0...v2.110.0) (2026-12-14)
 
 
