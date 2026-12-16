@@ -1,3 +1,10 @@
+# [2.125.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.124.1...v2.125.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** check each cancellation with YouCanBookMe instead of a shared secret ([f333583](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f33358341ae0ef0d96268e5f08dc824c31627b6c))
+
 ## [2.124.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.124.0...v2.124.1) (2026-12-16)
 
 
