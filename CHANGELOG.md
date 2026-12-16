@@ -1,3 +1,10 @@
+# [2.122.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.121.0...v2.122.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** return the Stripe publishable key with each card payment ([6fcfe9c](https://github.com/mini-app-polis/api-kaianolevine-com/commit/6fcfe9c6d9b15f4155f662a10daf75d71252c80e))
+
 # [2.121.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.120.0...v2.121.0) (2026-12-16)
 
 
