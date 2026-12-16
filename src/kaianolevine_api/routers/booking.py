@@ -119,7 +119,7 @@ async def booking_availability(
     description="Books one of a type's open times through YouCanBookMe, which"
     " sends the confirmation. Intentionally public, gated as the contact form"
     " is by a Cloudflare Turnstile token rather than a bearer token. 409 when"
-    " the time is no longer open.",
+    " the time is not open.",
 )
 async def book(
     type_id: str,
@@ -157,7 +157,7 @@ async def book(
         open_now = await client.open_times(kind.youcanbookme_subdomain)
         offered = {s.starts_at for s in svc.offered(open_now, rules, zone)}
         if starts_at not in offered:
-            raise api_error(409, "slot_taken", "That time is no longer open")
+            raise api_error(409, "slot_taken", "That time is not open")
         booking_id = await client.book(
             kind.youcanbookme_subdomain,
             starts_at=starts_at,
@@ -168,7 +168,7 @@ async def book(
             ],
         )
     except SlotTaken as exc:
-        raise api_error(409, "slot_taken", "That time is no longer open") from exc
+        raise api_error(409, "slot_taken", "That time is not open") from exc
     except YouCanBookMeError as exc:
         _log.warning("%s YouCanBookMe booking: %s", LOG_FAILURE, exc)
         raise api_error(
