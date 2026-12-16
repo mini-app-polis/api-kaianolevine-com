@@ -182,11 +182,14 @@ async def tidal_callback(
     # log, never into a response.
     except WrongTidalAccount as exc:
         logger.warning(with_log_prefix(LOG_WARNING, f"tidal sign-in refused: {exc}"))
+        # The account's own id, shown to the person who signed in with it:
+        # how the owner learns the value for TIDAL_OWNER_USER_ID.
+        account = f" (TIDAL user id {exc.user_id})" if exc.user_id else ""
         return _page(
             403,
             "Wrong TIDAL account",
-            "That TIDAL account is not the owner's. Sign in to TIDAL as the "
-            "owner and try again. Nothing was changed.",
+            f"That TIDAL account{account} is not the owner's. Sign in to TIDAL "
+            "as the owner and try again. Nothing was changed.",
             link=link,
         )
     except SignInError as exc:

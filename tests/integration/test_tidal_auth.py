@@ -197,6 +197,7 @@ async def test_another_tidal_account_is_refused_and_nothing_written(client) -> N
 
     assert resp.status_code == 403
     assert "not the owner" in resp.text
+    assert "TIDAL user id 999" in resp.text
     assert not doppler.called
 
 
