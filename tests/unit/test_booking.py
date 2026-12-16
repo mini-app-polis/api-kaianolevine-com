@@ -547,6 +547,15 @@ async def test_an_answer_for_another_booking_is_an_error() -> None:
         await client.booking_status("bk_1")
 
 
+def test_the_live_answer_reads_as_cancelled_by_the_booker() -> None:
+    # Recorded from GET /v1/bookings/{id} with the account's auth.
+    body = _fixture("ycbm-booking-cancelled.json")
+    status = parse_booking_status(body)
+    assert status.cancelled is True
+    assert status.cancelled_by == "BOOKER"
+    assert status.cancelled_at == dt.datetime(2026, 12, 16, 20, 28, 46, tzinfo=dt.UTC)
+
+
 def test_only_cancelled_true_is_cancelled() -> None:
     # The reduced answer YouCanBookMe gives without auth says false.
     assert parse_booking_status({"cancelled": False}).cancelled is False

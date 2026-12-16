@@ -820,9 +820,10 @@ def hook(monkeypatch):
         if state["status"] != 200:
             return httpx.Response(state["status"], json={})
         booking_id = request.url.path.rsplit("/", 1)[-1]
+        # As YouCanBookMe answers: the canceller in lower case.
         held = state["bookings"].get(
             booking_id,
-            {"cancelled": True, "cancelledBy": "BOOKER"},
+            {"cancelled": True, "cancelledBy": "booker"},
         )
         return httpx.Response(200, json={"id": booking_id, **held})
 
@@ -970,7 +971,7 @@ async def test_an_owner_cancellation_is_not_refunded_by_the_policy(
     client, stripe, hook, db_session
 ) -> None:
     await _booked(db_session, hours_ahead=48)
-    hook["bookings"]["bk_9"] = {"cancelled": True, "cancelledBy": "OWNER"}
+    hook["bookings"]["bk_9"] = {"cancelled": True, "cancelledBy": "owner"}
 
     response = await _cancel(client)
 
@@ -987,7 +988,7 @@ async def test_the_refund_is_timed_by_youcanbookme_s_cancellation(
     cancelled_at = row.starts_at - dt.timedelta(hours=30)
     hook["bookings"]["bk_9"] = {
         "cancelled": True,
-        "cancelledBy": "BOOKER",
+        "cancelledBy": "booker",
         "cancelledAt": cancelled_at.isoformat(),
     }
 
