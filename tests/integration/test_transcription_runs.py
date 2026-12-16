@@ -187,6 +187,37 @@ async def test_a_caller_without_the_scope_is_refused(notifier_client) -> None:
     dispatched.assert_not_awaited()
 
 
+async def test_a_caller_without_the_release_scope_cannot_release(
+    notifier_client,
+) -> None:
+    response = await notifier_client.post(
+        "/v1/transcription/runs/claims/release",
+        json={"mode": "wcs-transcripts", "drive_file_id": "f-1"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"mode": "voicenotes-cleanup", "drive_file_id": "f-1"},
+        {"mode": "wcs-transcripts"},
+        {"mode": "wcs-transcripts", "drive_file_id": "f-1", "revision": "x"},
+    ],
+)
+async def test_a_malformed_release_is_rejected(client, body) -> None:
+    response = await client.post("/v1/transcription/runs/claims/release", json=body)
+    assert response.status_code == 422
+
+
+async def test_transcription_cog_may_release_its_claims() -> None:
+    """It moves files out of its inboxes, so it gives their claims back."""
+    cog = identity_registry.declared("transcription-cog")
+    assert cog is not None
+    assert "transcription-claim-releaser" in cog.roles
+
+
 async def test_watcher_is_declared_with_the_trigger_role() -> None:
     """The grant is a code change; this is the line that makes it."""
     watcher = identity_registry.declared("watcher-cog")

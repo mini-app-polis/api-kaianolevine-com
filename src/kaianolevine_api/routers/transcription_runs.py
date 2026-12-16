@@ -1,9 +1,12 @@
-"""Asking transcription-cog to run.
+"""Asking transcription-cog to run, and giving a file's claim back.
 
 The caller is watcher-cog, once for each file sitting in a watched Drive
 folder, and it asks again on every tick until the cog moves the file out.
 Each file is claimed before it is enqueued (services/dispatch_claims.py),
 so the repeats are answered as deduplicated rather than becoming jobs.
+
+Once the cog has moved a file out it releases the claim, so a file moved
+back in is processed on the next tick instead of after the claim's window.
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ from ..config import get_settings
 from ..database import get_db_session
 from ..schemas import (
     Envelope,
+    TranscriptionClaimRelease,
+    TranscriptionClaimReleased,
     TranscriptionRunAccepted,
     TranscriptionRunRequest,
     api_error,
@@ -123,5 +128,33 @@ async def create_transcription_run(
         mode=payload.mode,
         drive_file_id=payload.drive_file_id,
         deduplicated=deduplicated,
+    )
+    return success_envelope(data, count=1, total=1)
+
+
+@router.post(
+    "/transcription/runs/claims/release",
+    response_model=Envelope[TranscriptionClaimReleased],
+    summary="Give back the claim on a file that has left its inbox",
+    description=(
+        "For transcription-cog, after it moves a file out of the folder "
+        "watcher watches. The file's claim is deleted, so the file is new "
+        "work if it is moved back in. released is false when no claim was "
+        "held; releasing twice is the same as once."
+    ),
+)
+async def release_transcription_claim(
+    payload: TranscriptionClaimRelease,
+    _principal: Principal = Depends(require_scope("transcription.claims.release")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[TranscriptionClaimReleased]:
+    """Delete the presence claim on one file of one mode."""
+    released = await dispatch_claims.release_file(
+        session,
+        scope=dispatch_claims.scope_for("transcription", payload.mode),
+        drive_file_id=payload.drive_file_id,
+    )
+    data = TranscriptionClaimReleased(
+        mode=payload.mode, drive_file_id=payload.drive_file_id, released=released
     )
     return success_envelope(data, count=1, total=1)
