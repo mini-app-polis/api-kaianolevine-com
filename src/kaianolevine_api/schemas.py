@@ -2682,3 +2682,42 @@ class DiscoveryListItem(BaseModel):
     reasons: list[str] = Field(
         ..., description="Why it ranks there, one line per scoring criterion."
     )
+
+
+class SightingsText(BaseModel):
+    """Typed or shared text to log as sightings: one song a line, Spotify
+    track or playlist links, or Shazam shares."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(..., min_length=1, max_length=20000, description="The text.")
+    source: str = Field(
+        default="text",
+        min_length=1,
+        max_length=40,
+        pattern=r"^[a-z0-9][a-z0-9_-]*$",
+        description="Where a typed line came from; a Spotify link or Shazam"
+        " share is logged as spotify or shazam.",
+    )
+    sighted_at: dt.datetime | None = Field(
+        default=None, description="When they were heard; now when omitted."
+    )
+    context: DiscoveryContext = Field(
+        default_factory=DiscoveryContext, description="Event, whose set, a note."
+    )
+
+
+class UnreadLine(BaseModel):
+    """A line of text that gave no song."""
+
+    line: str = Field(..., description="The line, as sent.")
+    reason: str = Field(..., description="Why it gave no song.")
+
+
+class SightingsTextResult(BaseModel):
+    """What a text gave: the songs it logged, and the lines it could not read."""
+
+    recorded: list[DiscoverySongOut] = Field(
+        ..., description="Each song logged, in the order of the text."
+    )
+    unread: list[UnreadLine] = Field(..., description="Lines that gave no song.")

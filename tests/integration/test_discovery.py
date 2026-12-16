@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import uuid
 
+import httpx
+import pytest
 from sqlalchemy import select
 
 from kaianolevine_api.models import DiscoverySighting, DiscoverySong
+from kaianolevine_api.routers import discovery as discovery_router
+from kaianolevine_api.services.spotify_catalog import SpotifyCatalog
 
 SIGHTINGS = "/v1/discovery/sightings"
 SONGS = "/v1/discovery/songs"
@@ -236,3 +240,83 @@ async def test_a_list_page_and_a_song_reaching_the_catalog(client) -> None:
 
 async def test_an_unknown_list_is_refused(client) -> None:
     assert (await client.get(f"{LISTS}/wishlist")).status_code == 422
+
+
+TEXT = "/v1/discovery/sightings/text"
+TRACK = "4uLU6hMCjMI75M1A2tKUQC"
+PLAYLIST = "37i9dQZF1DXcBWIGoYBM5M"
+
+
+@pytest.fixture
+def spotify(monkeypatch):
+    """Spotify answering with one track and a two-song playlist."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "accounts.spotify.com":
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 3600})
+        if request.url.path.endswith(f"/tracks/{TRACK}"):
+            return httpx.Response(
+                200, json={"name": "Adorn", "artists": [{"name": "Miguel"}]}
+            )
+        if f"/playlists/{PLAYLIST}/" in request.url.path:
+            items = [
+                {"track": {"name": "Temple", "artists": [{"name": "Thomas Gold"}]}},
+                {"track": {"name": "Ghosts", "artists": [{"name": "Banners"}]}},
+            ]
+            return httpx.Response(200, json={"items": items, "next": None})
+        return httpx.Response(404, json={})
+
+    catalog = SpotifyCatalog("id", "secret", transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(discovery_router, "get_spotify_catalog", lambda: catalog)
+
+
+async def test_text_gives_a_sighting_per_song(client, spotify, db_session) -> None:
+    text = "\n".join(
+        [
+            "Golden Hour - JVKE",
+            "I used Shazam to discover Golden Hour by JVKE. https://www.shazam.com/track/1",
+            f"https://open.spotify.com/track/{TRACK}?si=x",
+            f"https://open.spotify.com/playlist/{PLAYLIST}",
+            "",
+            "a line with nothing in it",
+            "https://open.spotify.com/track/0000000000000000000000",
+        ]
+    )
+    response = await client.post(
+        TEXT, json={"text": text, "context": {"event": "TC Rebels"}}
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert [s["title"] for s in data["recorded"]] == [
+        "Golden Hour",
+        "Golden Hour",
+        "Adorn",
+        "Temple",
+        "Ghosts",
+    ]
+    assert data["recorded"][1]["sighting_count"] == 2
+    assert [u["line"] for u in data["unread"]] == [
+        "a line with nothing in it",
+        "https://open.spotify.com/track/0000000000000000000000",
+    ]
+    assert data["unread"][1]["reason"].startswith("Spotify:")
+
+    sources = (
+        (
+            await db_session.execute(
+                select(DiscoverySighting.source).order_by(DiscoverySighting.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert sorted(sources) == ["shazam", "spotify", "spotify", "spotify", "text"]
+
+
+async def test_text_with_no_song_records_nothing(client, spotify) -> None:
+    response = await client.post(TEXT, json={"text": "nothing here"})
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["recorded"] == [] and len(data["unread"]) == 1
+    assert (await client.post(TEXT, json={"text": ""})).status_code == 422
