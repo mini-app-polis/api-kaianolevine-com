@@ -260,6 +260,9 @@ async def record_sighting(
             last_sighted_at=at,
         )
         session.add(song)
+        # Before its sighting: the two have no ORM relationship, so nothing
+        # else orders the song's insert ahead of the sighting's foreign key.
+        await session.flush()
     settle(song, await resolver.resolve(song.title, song.artist))
     song.sighting_count += 1
     song.first_sighted_at = min(song.first_sighted_at, at)
