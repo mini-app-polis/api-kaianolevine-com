@@ -41,7 +41,7 @@ class YouCanBookMeError(Exception):
 
 
 class SlotTaken(YouCanBookMeError):
-    """YouCanBookMe refused the booking: the time is no longer free."""
+    """YouCanBookMe refused the booking: the time is taken."""
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ class YouCanBookMe:
                 )
             except YouCanBookMeError as exc:
                 if exc.status == 409:
-                    raise SlotTaken("the time is no longer free", 409) from exc
+                    raise SlotTaken("the time is taken", 409) from exc
                 raise
             confirmed = await self._request(client, "GET", f"/intents/{intent_id}")
         booking_id = confirmed.get("bookingId")
