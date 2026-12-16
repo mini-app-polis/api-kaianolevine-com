@@ -1,3 +1,11 @@
+# [2.123.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.122.0...v2.123.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** add the convention lesson as a booking type ([2874757](https://github.com/mini-app-polis/api-kaianolevine-com/commit/28747570bd57202be952bd0f3a7bd708c2db57f0))
+* **booking:** refund a cancelled booking through Stripe by its cancellation policy ([12b0a44](https://github.com/mini-app-polis/api-kaianolevine-com/commit/12b0a44d5adf5c518d13d18f43e8e488014d2eee))
+
 # [2.122.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.121.0...v2.122.0) (2026-12-16)
 
 
