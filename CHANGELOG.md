@@ -1,3 +1,15 @@
+# [2.126.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.125.1...v2.126.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.25.0 ([5c18a0e](https://github.com/mini-app-polis/api-kaianolevine-com/commit/5c18a0e31c9952c0c99dfc8dfe01b43f8174ee85))
+
+
+### Features
+
+* **transcription:** release a file's dispatch claim once it leaves the inbox ([973ee12](https://github.com/mini-app-polis/api-kaianolevine-com/commit/973ee120b995a981b4831e188f26b8573696bf89))
+
 ## [2.125.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.125.0...v2.125.1) (2026-12-16)
 
 
