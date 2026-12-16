@@ -66,7 +66,8 @@ class BookingStatus:
     """Whether a booking is cancelled, as YouCanBookMe holds it."""
 
     cancelled: bool
-    #: BOOKER or OWNER, once cancelled.
+    #: BOOKER or OWNER, once cancelled. YouCanBookMe answers in lower case
+    #: ("booker"); the status holds it upper-cased.
     cancelled_by: str | None
     cancelled_at: dt.datetime | None
 
@@ -237,7 +238,7 @@ def parse_booking_status(body: dict[str, Any]) -> BookingStatus:
             cancelled_at = cancelled_at.replace(tzinfo=dt.UTC)
     return BookingStatus(
         cancelled=body.get("cancelled") is True,
-        cancelled_by=by if isinstance(by, str) else None,
+        cancelled_by=by.upper() if isinstance(by, str) else None,
         cancelled_at=cancelled_at,
     )
 
