@@ -194,3 +194,71 @@ async def test_track_responses_carry_label_remix_and_comment(client) -> None:
             "Niko The Kid Remix",
             "Explicit - edit",
         )
+
+
+async def test_set_publishing_is_recorded_field_by_field_and_listed(client) -> None:
+    set_id = await _ingest_set(
+        client,
+        set_date="2026-12-12",
+        venue="Publishing Social",
+        source_file="2026-12-12 Publishing Social.csv",
+        tracks=[_track(play_order=1, title="Song", artist="Artist")],
+    )
+
+    first = await client.post(
+        f"/v1/sets/{set_id}/publishing",
+        json={
+            "spotify_playlist_id": "sp1",
+            "spotify_playlist_url": "https://open.spotify.com/playlist/sp1",
+        },
+    )
+    assert first.status_code == 200, first.text
+    second = await client.post(
+        f"/v1/sets/{set_id}/publishing",
+        json={
+            "start_time": "20:30:00",
+            "swingstation_set_id": "ss1",
+            "swingstation_url": "https://www.swingstation.app/sets/ss1",
+        },
+    )
+
+    data = second.json()["data"]
+    assert data["id"] == set_id
+    assert data["track_count"] == 1
+    assert data["spotify_playlist_id"] == "sp1"
+    assert data["start_time"] == "20:30:00"
+    assert data["swingstation_set_id"] == "ss1"
+
+    listed = (await client.get("/v1/sets?venue=Publishing Social")).json()["data"]
+    assert listed[0]["swingstation_url"] == "https://www.swingstation.app/sets/ss1"
+    detail = (await client.get(f"/v1/sets/{set_id}")).json()["data"]
+    assert detail["spotify_playlist_url"] == "https://open.spotify.com/playlist/sp1"
+    assert detail["start_time"] == "20:30:00"
+
+
+async def test_set_publishing_for_an_unknown_set_is_a_404(client) -> None:
+    resp = await client.post(
+        f"/v1/sets/{uuid.uuid4()}/publishing", json={"start_time": "20:00:00"}
+    )
+    assert resp.status_code == 404
+
+
+async def test_set_publishing_refuses_unknown_fields(client) -> None:
+    resp = await client.post(
+        f"/v1/sets/{uuid.uuid4()}/publishing", json={"tidal_playlist_id": "x"}
+    )
+    assert resp.status_code == 422
+
+
+async def test_a_set_never_published_lists_no_publishing(client) -> None:
+    await _ingest_set(
+        client,
+        set_date="2026-12-13",
+        venue="Unpublished Social",
+        source_file="2026-12-13 Unpublished Social.csv",
+        tracks=[_track(play_order=1, title="Song", artist="Artist")],
+    )
+
+    listed = (await client.get("/v1/sets?venue=Unpublished Social")).json()["data"]
+    assert listed[0]["spotify_playlist_id"] is None
+    assert listed[0]["start_time"] is None

@@ -4,10 +4,12 @@ import datetime as dt
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
+from identity.types import Principal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import require_scope
 from ..database import get_db_session
 from ..models import Set as DbSet
 from ..models import Track as DbTrack
@@ -15,6 +17,7 @@ from ..schemas import (
     Envelope,
     SetDetail,
     SetListItem,
+    SetPublishing,
     SetTrackListItem,
     success_envelope,
 )
@@ -51,10 +54,7 @@ async def list_sets(
     )
 
     stmt = select(
-        DbSet.id,
-        DbSet.set_date,
-        DbSet.venue,
-        DbSet.source_file,
+        DbSet,
         func.coalesce(track_counts.c.track_count, 0).label("track_count"),
     ).outerjoin(track_counts, DbSet.id == track_counts.c.set_id)
     if venue:
@@ -78,19 +78,25 @@ async def list_sets(
     stmt = stmt.order_by(DbSet.set_date.desc()).limit(limit).offset(offset)
     rows = (await session.execute(stmt)).all()
 
-    data = [
-        SetListItem(
-            id=set_id,
-            set_date=set_date,
-            year=set_date.year,
-            venue=set_venue,
-            source_file=source_file,
-            track_count=track_count or 0,
-        )
-        for set_id, set_date, set_venue, source_file, track_count in rows
-    ]
+    data = [_list_item(row, track_count or 0) for row, track_count in rows]
 
     return success_envelope(data, count=len(data), total=total)
+
+
+def _list_item(row: DbSet, track_count: int) -> SetListItem:
+    return SetListItem(
+        id=row.id,
+        set_date=row.set_date,
+        year=row.set_date.year,
+        venue=row.venue,
+        source_file=row.source_file,
+        track_count=track_count,
+        spotify_playlist_id=row.spotify_playlist_id,
+        spotify_playlist_url=row.spotify_playlist_url,
+        start_time=row.start_time,
+        swingstation_set_id=row.swingstation_set_id,
+        swingstation_url=row.swingstation_url,
+    )
 
 
 def _track_to_item(
@@ -152,6 +158,9 @@ async def get_set(
         venue=set_row.venue,
         source_file=set_row.source_file,
         track_count=len(tracks),
+        spotify_playlist_url=set_row.spotify_playlist_url,
+        start_time=set_row.start_time,
+        swingstation_url=set_row.swingstation_url,
         tracks=[
             _track_to_item(t, set_venue=set_row.venue, set_date=set_row.set_date)
             for t in tracks
@@ -192,3 +201,38 @@ async def get_set_tracks(
         for t in tracks
     ]
     return success_envelope(data, count=len(data), total=len(data))
+
+
+@router.post(
+    "/sets/{id}/publishing",
+    response_model=Envelope[SetListItem],
+    summary="Record where a set is published",
+    description=(
+        "Records the set's Spotify playlist, resolved start time and "
+        "SwingStation set. Only the fields sent change."
+    ),
+)
+async def record_set_publishing(
+    id: uuid.UUID,
+    payload: SetPublishing = Body(..., embed=False),
+    _principal: Principal = Depends(require_scope("catalog.sets.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[SetListItem]:
+    """Update the publishing fields that were sent; return the set."""
+    set_row = await session.get(DbSet, id)
+    if set_row is None:
+        from ..schemas import api_error
+
+        raise api_error(404, "not_found", "Set not found")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(set_row, field, value)
+    await session.commit()
+    await session.refresh(set_row)
+
+    track_count = (
+        await session.execute(
+            select(func.count(DbTrack.id)).where(DbTrack.set_id == id)
+        )
+    ).scalar_one()
+    return success_envelope(_list_item(set_row, track_count), count=1, total=1)

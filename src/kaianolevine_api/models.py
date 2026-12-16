@@ -53,6 +53,13 @@ class Set(Base):
     set_date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     venue: Mapped[str] = mapped_column(String, nullable=False, index=True)
     source_file: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Where the set is published, recorded by music-history-cog
+    # (POST /v1/sets/{id}/publishing).
+    spotify_playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    spotify_playlist_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    start_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
+    swingstation_set_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    swingstation_url: Mapped[str | None] = mapped_column(String, nullable=True)
 
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

@@ -120,8 +120,8 @@ MACHINES: tuple[Machine, ...] = (
         name="music-history-cog",
         roles=("set-history-writer", "notifier"),
         notes=(
-            "POST /v1/ingest, /v1/spotify/playlists, /v1/tidal/playlists "
-            "(catalog.sets.write), "
+            "POST /v1/ingest, /v1/spotify/playlists, /v1/tidal/playlists, "
+            "/v1/sets/{id}/publishing (catalog.sets.write), "
             "/v1/live-plays (catalog.plays.write), /v1/notify (run reports)."
         ),
     ),
