@@ -520,6 +520,7 @@ def stripe(monkeypatch):
     fake = FakeStripe()
     payments = StripePayments("rk_test_x", transport=httpx.MockTransport(fake))
     monkeypatch.setattr(booking_router, "get_stripe", lambda: payments)
+    monkeypatch.setattr(booking_router, "get_publishable_key", lambda: "pk_test_x")
     return fake
 
 
@@ -547,6 +548,7 @@ async def test_a_payment_is_opened_for_the_options_amount_and_held(
     data = response.json()["data"]
     intent = stripe.intents[data["payment_intent_id"]]
     assert (data["amount"], data["currency"]) == (5000, "usd")
+    assert data["publishable_key"] == "pk_test_x"
     assert intent["capture_method"] == "manual"
     assert intent["metadata"] == {
         "source": "api-kaianolevine-com",
@@ -689,10 +691,18 @@ async def test_a_capture_that_fails_keeps_the_booking(
     assert (row.payment_intent_id, row.status) == (pid, "booked")
 
 
-async def test_payment_needs_stripe_set_up(client, youcanbookme, monkeypatch) -> None:
-    monkeypatch.setattr(booking_router, "get_stripe", lambda: None)
-    response = await client.post(
+async def test_payment_needs_stripe_set_up(
+    client, youcanbookme, stripe, monkeypatch
+) -> None:
+    monkeypatch.setattr(booking_router, "get_publishable_key", lambda: "")
+    no_publishable_key = await client.post(
         PAYMENTS.format("wcs-you-come-to-me"),
         json={"option_id": "regular", "starts_at": _first_open()},
     )
-    assert response.status_code == 503
+    monkeypatch.setattr(booking_router, "get_stripe", lambda: None)
+    no_key = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "regular", "starts_at": _first_open()},
+    )
+    assert [no_publishable_key.status_code, no_key.status_code] == [503, 503]
+    assert stripe.calls == []

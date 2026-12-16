@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     # A restricted Stripe key (test mode outside production) for booking
     # payments: PaymentIntents and refunds. Unset, a priced booking answers 503.
     STRIPE_BOOKING_API_KEY: str | None = None
+    # The same Stripe account's publishable key (test mode outside
+    # production), public by design: the booking flow's browser needs it to
+    # show the card field, and gets it with the payment it opens.
+    STRIPE_BOOKING_PUBLISHABLE_KEY: str | None = None
 
     # Discord notifications (GitHub CI failures + the /notify route).
     # The fallback webhook, and the destination for any channel whose own
