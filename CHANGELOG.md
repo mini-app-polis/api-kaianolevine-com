@@ -1,3 +1,10 @@
+# [2.116.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.115.0...v2.116.0) (2026-12-16)
+
+
+### Features
+
+* **secrets:** accept issued as a rotation event mode ([b9e9479](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b9e94796a9dae69d84149597f0cb01a89fc237d4))
+
 # [2.115.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.114.0...v2.115.0) (2026-12-16)
 
 
