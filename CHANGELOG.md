@@ -1,3 +1,10 @@
+# [2.124.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.123.1...v2.124.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** split the booker's name and send the rate, flagging cash to collect ([f07ad7c](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f07ad7ce08fc9b723ce4acdf9af0eb3d05b1ca8a))
+
 ## [2.123.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.123.0...v2.123.1) (2026-12-16)
 
 
