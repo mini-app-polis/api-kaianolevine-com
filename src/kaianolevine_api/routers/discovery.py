@@ -85,6 +85,7 @@ async def confirm_song(
     _principal: Principal = Depends(require_scope("discovery.songs.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[DiscoverySongOut]:
+    """Keep the owner's answer; 409 when there is no near match to answer."""
     song = await _song(session, song_id)
     if not svc.answer(song, payload.has_it):
         raise api_error(
@@ -108,6 +109,7 @@ async def skip_song(
     _principal: Principal = Depends(require_scope("discovery.songs.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[DiscoverySongOut]:
+    """Mark the song skipped, keeping the first skip's time and any note."""
     song = await _song(session, song_id)
     svc.skip(song, payload.note)
     await session.commit()

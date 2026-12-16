@@ -48,8 +48,12 @@ class BookingPerson(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    display_name: str = Field(..., min_length=1)
-    time_zone: str = Field(..., min_length=1)
+    display_name: str = Field(
+        ..., min_length=1, description="All a booking flow shows of the person."
+    )
+    time_zone: str = Field(
+        ..., min_length=1, description="IANA zone their days are judged in."
+    )
 
 
 class BookingType(BaseModel):
@@ -58,15 +62,26 @@ class BookingType(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     person: str = Field(..., min_length=1, description="Key into people.")
-    title: str = Field(..., min_length=1)
-    youcanbookme_subdomain: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]*$")
+    title: str = Field(..., min_length=1, description="What is booked.")
+    youcanbookme_subdomain: str = Field(
+        ...,
+        pattern=r"^[a-z0-9][a-z0-9-]*$",
+        description="The booking page, as in <subdomain>.youcanbook.me.",
+    )
 
 
 class BookingRules(BaseModel):
     """A type's rules as the owner has set them."""
 
-    duration_minutes: int = Field(..., ge=5, le=24 * 60)
-    buffer_minutes: int = Field(default=0, ge=0, le=24 * 60)
+    duration_minutes: int = Field(
+        ..., ge=5, le=24 * 60, description="How long a booking lasts."
+    )
+    buffer_minutes: int = Field(
+        default=0,
+        ge=0,
+        le=24 * 60,
+        description="Kept clear on each side against another commitment.",
+    )
 
 
 class BookingConfig(BaseModel):
@@ -74,8 +89,10 @@ class BookingConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    people: dict[str, BookingPerson]
-    types: dict[str, BookingType]
+    people: dict[str, BookingPerson] = Field(
+        ..., description="Whom bookings are with, by key."
+    )
+    types: dict[str, BookingType] = Field(..., description="The booking types, by id.")
 
     @model_validator(mode="after")
     def _people_exist(self) -> BookingConfig:
