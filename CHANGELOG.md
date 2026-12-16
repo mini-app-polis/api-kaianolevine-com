@@ -1,3 +1,10 @@
+## [2.125.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.125.0...v2.125.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **booking:** read YouCanBookMe's lower-case cancelledBy ([6303427](https://github.com/mini-app-polis/api-kaianolevine-com/commit/63034276a0e994d066b2ae4c085cd8b54d69ed87))
+
 # [2.125.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.124.1...v2.125.0) (2026-12-16)
 
 
