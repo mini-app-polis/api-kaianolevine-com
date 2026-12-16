@@ -1,3 +1,10 @@
+## [2.124.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.124.0...v2.124.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **ci-signals:** dispatch dependency-fix for npm repositories ([a0c941a](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a0c941a4fa90b700c4cb28b5fd078f2dd521558b))
+
 # [2.124.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.123.1...v2.124.0) (2026-12-16)
 
 
