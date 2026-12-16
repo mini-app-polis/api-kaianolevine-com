@@ -3,7 +3,7 @@
 GET  /v1/booking/types/{type_id}/availability   the type and its open times (public)
 POST /v1/booking/types/{type_id}/payments       open a card payment for an option (public)
 POST /v1/booking/types/{type_id}/bookings       book one of them (public, Turnstile)
-POST /v1/webhooks/youcanbookme/cancellations    a booking cancelled (shared secret)
+POST /v1/webhooks/youcanbookme/cancellations    a booking cancelled (checked with YouCanBookMe)
 
 Public: the sites' booking flow reads it for visitors. It shows only the
 type's own person and times, never a calendar's events. The open times are
@@ -28,17 +28,18 @@ opens a manual-capture PaymentIntent, the browser authorizes the card with
 Stripe.js, and the book call checks the authorization, books, then captures.
 A booking that fails releases the authorization, so nothing is charged.
 
-YouCanBookMe reports each cancellation to the cancellations webhook, with a
-shared secret in a header (YouCanBookMe signs nothing). A paid booking is
-refunded through Stripe by its type's cancellation policy: all of it with
-enough notice, its late percentage otherwise. The booking record keeps the
-rule and the amount, and a repeated delivery refunds nothing more.
+YouCanBookMe reports each cancellation to the cancellations webhook. It
+signs nothing, so the delivery is only a prompt: the API asks YouCanBookMe
+for the booking, with the account id and API key, and acts only when it is
+cancelled by the booker. A paid booking is then refunded through Stripe by
+its type's cancellation policy, timed by YouCanBookMe's cancellation: all of
+it with enough notice, its late percentage otherwise. The booking record
+keeps the rule and the amount, and a repeated delivery refunds nothing more.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import hmac
 import time
 from zoneinfo import ZoneInfo
 
@@ -86,9 +87,14 @@ _cache: dict[str, tuple[float, list[Slot]]] = {}
 
 
 def get_youcanbookme() -> YouCanBookMe:
-    """The YouCanBookMe client. Tests replace this function; it is called,
-    not injected, so the route's only dependency is the database session."""
-    return YouCanBookMe()
+    """The YouCanBookMe client, with the account id and API key for reading a
+    booking's status. Tests replace this function; it is called, not
+    injected, so the route's only dependency is the database session."""
+    settings = _app_settings()
+    return YouCanBookMe(
+        account_id=settings.YOUCANBOOKME_ACCOUNT_ID,
+        api_key=settings.YOUCANBOOKME_API_KEY,
+    )
 
 
 def get_stripe() -> StripePayments | None:
@@ -415,47 +421,30 @@ async def book(
     return success_envelope(data, count=1, total=1)
 
 
-#: The header YouCanBookMe's cancellation webhook carries the secret in.
-SECRET_HEADER = "X-Booking-Webhook-Secret"
-
-
-def _secret_matches(presented: str | None) -> bool:
-    """Whether the header holds the current secret, or the previous one while
-    a rotation overlaps. Compared in constant time; never logged."""
-    settings = _app_settings()
-    current = (settings.YOUCANBOOKME_WEBHOOK_SECRET or "").strip()
-    previous = (settings.YOUCANBOOKME_WEBHOOK_SECRET_PREVIOUS or "").strip()
-    if not current:
-        # Fail closed: nothing is refunded on an unverifiable call.
-        raise api_error(500, "config_error", "Booking webhook secret is not configured")
-    given = (presented or "").encode()
-    matched = False
-    for known in [current, previous] if previous else [current]:
-        matched = hmac.compare_digest(known.encode(), given) or matched
-    return matched
+#: Who must have cancelled for the policy to refund: the booker. An owner
+#: cancellation is the owner's to settle.
+CANCELLED_BY_BOOKER = "BOOKER"
 
 
 @router.post(
     "/webhooks/youcanbookme/cancellations",
     response_model=Envelope[BookingCancelled],
     summary="YouCanBookMe cancellation webhook: refund by the policy",
-    description="Receives a booking page's cancellation webhook, checks the"
-    " shared secret in X-Booking-Webhook-Secret (401 otherwise), and refunds a"
-    " paid booking through Stripe by its type's cancellation policy, recording"
-    " the rule and amount. A repeated delivery refunds nothing more; a booking"
-    " not made through the API is acknowledged and left alone. Intentionally"
-    " public: the shared secret gates it, the only credential YouCanBookMe can"
-    " present.",
+    description="Receives a booking page's cancellation webhook, asks"
+    " YouCanBookMe whether the booking is cancelled by the booker (409"
+    " otherwise), and refunds a paid booking through Stripe by its type's"
+    " cancellation policy, recording the rule and amount. A repeated delivery"
+    " refunds nothing more; a booking not made through the API is acknowledged"
+    " and left alone. Intentionally public: YouCanBookMe can present no"
+    " credential, so nothing in the delivery is trusted but the booking id.",
     include_in_schema=False,
 )
 async def youcanbookme_cancellation(
-    request: Request,
     payload: BookingCancellation = Body(..., embed=False),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[BookingCancelled]:
-    """Refund the cancelled booking once, by the policy."""
-    if not _secret_matches(request.headers.get(SECRET_HEADER)):
-        raise api_error(401, "unauthorized", "Invalid webhook secret")
+    """Refund the cancelled booking once, by the policy, once YouCanBookMe
+    confirms the booker cancelled it."""
     booking = (
         await session.execute(
             select(Booking)
@@ -480,12 +469,43 @@ async def youcanbookme_cancellation(
             count=1,
             total=1,
         )
+    settings = _app_settings()
+    if not (settings.YOUCANBOOKME_ACCOUNT_ID and settings.YOUCANBOOKME_API_KEY):
+        # Fail closed: nothing is refunded on a cancellation that can't be checked.
+        raise api_error(
+            503, "config_error", "YouCanBookMe's account key is not configured"
+        )
+    try:
+        status = await get_youcanbookme().booking_status(payload.booking_id)
+    except YouCanBookMeError as exc:
+        await session.rollback()
+        _log.warning(
+            "%s cancellation of %s not checked: %s",
+            LOG_FAILURE,
+            payload.booking_id,
+            exc,
+        )
+        raise api_error(
+            502, "youcanbookme_unavailable", "The booking could not be checked"
+        ) from exc
+    if not status.cancelled or status.cancelled_by != CANCELLED_BY_BOOKER:
+        await session.rollback()
+        _log.warning(
+            "%s cancellation of %s refused: YouCanBookMe shows cancelled=%s by %s",
+            LOG_FAILURE,
+            payload.booking_id,
+            status.cancelled,
+            status.cancelled_by,
+        )
+        raise api_error(
+            409, "not_cancelled", "YouCanBookMe does not show the booker cancelled it"
+        )
     paid = booking.status == svc.PAID and bool(booking.payment_intent_id)
     policy = await svc.refund_policy(session, booking.type_id)
     rule, amount = svc.refund_for(
         amount=(booking.amount or 0) if paid else 0,
         starts_at=booking.starts_at,
-        cancelled_at=dt.datetime.now(dt.UTC),
+        cancelled_at=status.cancelled_at or dt.datetime.now(dt.UTC),
         policy=policy,
     )
     if amount > 0 and booking.payment_intent_id:

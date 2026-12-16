@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
 from pathlib import Path
@@ -27,10 +28,12 @@ from kaianolevine_api.services.booking import (
     split_name,
 )
 from kaianolevine_api.services.youcanbookme import (
+    BOOKING_FIELDS,
     Slot,
     SlotTaken,
     YouCanBookMe,
     YouCanBookMeError,
+    parse_booking_status,
     parse_slots,
 )
 
@@ -496,3 +499,65 @@ def test_the_form_answers_leave_out_what_the_page_does_not_ask() -> None:
         BookingForm(last_name=None), name="Ann  Example", email="a@b.co", option=None
     )
     assert whole[0] == {"id": "FNAME", "value": "Ann Example"}
+
+
+# ── a booking's status, read with the account key ──────────────────────────
+
+
+def _status_client(body: dict, seen: list) -> YouCanBookMe:
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=body)
+
+    return YouCanBookMe(
+        transport=httpx.MockTransport(answer), account_id="acct-1", api_key="key-1"
+    )
+
+
+async def test_a_booking_status_is_read_with_basic_auth_and_its_fields() -> None:
+    seen: list = []
+    body = {
+        "id": "bk 1/2",
+        "cancelled": True,
+        "cancelledBy": "BOOKER",
+        "cancelledAt": "2026-12-16T21:00:00Z",
+    }
+    status = await _status_client(body, seen).booking_status("bk 1/2")
+
+    (request,) = seen
+    assert request.method == "GET"
+    assert request.url.raw_path.decode().startswith("/v1/bookings/bk%201%2F2?")
+    assert request.url.params["fields"] == BOOKING_FIELDS
+    expected = base64.b64encode(b"acct-1:key-1").decode()
+    assert request.headers["authorization"] == f"Basic {expected}"
+    assert status.cancelled is True
+    assert status.cancelled_by == "BOOKER"
+    assert status.cancelled_at == dt.datetime(2026, 12, 16, 21, tzinfo=dt.UTC)
+
+
+async def test_a_booking_status_needs_the_account_id_and_key() -> None:
+    client = YouCanBookMe(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    with pytest.raises(YouCanBookMeError):
+        await client.booking_status("bk_1")
+
+
+async def test_an_answer_for_another_booking_is_an_error() -> None:
+    client = _status_client({"id": "bk_other", "cancelled": True}, [])
+    with pytest.raises(YouCanBookMeError):
+        await client.booking_status("bk_1")
+
+
+def test_only_cancelled_true_is_cancelled() -> None:
+    # The reduced answer YouCanBookMe gives without auth says false.
+    assert parse_booking_status({"cancelled": False}).cancelled is False
+    assert parse_booking_status({"cancelled": "true"}).cancelled is False
+    assert parse_booking_status({}).cancelled is False
+
+
+def test_a_cancellation_time_that_cannot_be_read_is_left_out() -> None:
+    status = parse_booking_status(
+        {"cancelled": True, "cancelledBy": 3, "cancelledAt": "soon"}
+    )
+    assert (status.cancelled_by, status.cancelled_at) == (None, None)
+    naive = parse_booking_status({"cancelledAt": "2026-12-16T21:00:00"})
+    assert naive.cancelled_at == dt.datetime(2026, 12, 16, 21, tzinfo=dt.UTC)
