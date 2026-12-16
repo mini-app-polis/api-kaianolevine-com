@@ -72,8 +72,8 @@ DEPENDENCY_FIX_REF = "main"
 AUDIT_FINDING_STEPS = ("Audit ", "Check ")
 
 #: The locks the fixer re-locks, read on the branch it fixes. A repository
-#: with neither (an npm ``package-lock.json``) is one it cannot fix.
-DEPENDENCY_FIX_LOCKS = ("uv.lock", "pnpm-lock.yaml")
+#: with none of them (a yarn.lock, say) is one it cannot fix.
+DEPENDENCY_FIX_LOCKS = ("uv.lock", "pnpm-lock.yaml", "package-lock.json")
 DEPENDENCY_FIX_BASE = "dev"
 
 #: The job number Dependabot appends to each run's name: " - Update #N" on
