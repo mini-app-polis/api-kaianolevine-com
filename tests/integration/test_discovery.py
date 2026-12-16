@@ -4,11 +4,16 @@ catalog as have, think (a near match the owner settles) or dont."""
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from identity.apikey import API_KEY_ISSUER
+from identity.types import VerifiedSubject
 from sqlalchemy import select
 
+from kaianolevine_api import auth as auth_mod
+from kaianolevine_api import identity_registry
 from kaianolevine_api.models import DiscoverySighting, DiscoverySong
 from kaianolevine_api.routers import discovery as discovery_router
 from kaianolevine_api.services.spotify_catalog import SpotifyCatalog
@@ -320,3 +325,31 @@ async def test_text_with_no_song_records_nothing(client, spotify) -> None:
     data = response.json()["data"]
     assert data["recorded"] == [] and len(data["unread"]) == 1
     assert (await client.post(TEXT, json={"text": ""})).status_code == 422
+
+
+async def test_the_song_logger_records_sightings_and_nothing_else(
+    client, db_session, monkeypatch
+) -> None:
+    logger = identity_registry.declared("song-logger")
+    assert logger is not None and logger.roles == ("sightings-logger",)
+    assert logger.key_env_var == "SONG_LOGGER_API_KEY"
+
+    await identity_registry.reconcile(db_session)
+    await db_session.commit()
+    monkeypatch.setattr(
+        auth_mod,
+        "verify_bearer",
+        AsyncMock(
+            return_value=VerifiedSubject(
+                issuer=API_KEY_ISSUER, subject="song-logger", kind="machine"
+            )
+        ),
+    )
+
+    song = await _sight(client, "Golden Hour", "JVKE")
+    assert song["state"] == "dont"
+    assert (await client.get(f"{LISTS}/to-buy")).status_code == 403
+    assert (await client.post(f"{SONGS}/{song['id']}/skip", json={})).status_code == 403
+    assert (
+        await client.post("/v1/notify", json={"content": "hello"})
+    ).status_code == 403

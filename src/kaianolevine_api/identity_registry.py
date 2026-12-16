@@ -356,6 +356,16 @@ MACHINES: tuple[Machine, ...] = (
             "the owner asks for."
         ),
     ),
+    # The owner's phone and Mac Shortcut that logs a song heard (Shazam's
+    # recognition, posted as a sighting). It holds sightings-logger, which
+    # records a sighting and does nothing else: a lost phone can add songs
+    # to the discovery list, and no more. Like owner-console it holds no
+    # notifier; it is used from the owner's own devices.
+    Machine(
+        name="song-logger",
+        roles=("sightings-logger",),
+        notes="POST /v1/discovery/sightings, from the owner's song-logging Shortcut.",
+    ),
     # A Claude session working with the owner files the board's manual tasks
     # (MINI-) here rather than in Asana, so task-manager-cog mints their ids
     # like any other source's. It owns the manual source and no other, and
