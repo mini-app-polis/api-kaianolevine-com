@@ -2721,3 +2721,30 @@ class SightingsTextResult(BaseModel):
         ..., description="Each song logged, in the order of the text."
     )
     unread: list[UnreadLine] = Field(..., description="Lines that gave no song.")
+
+
+class BookingRequest(BaseModel):
+    """A visitor booking one open time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    starts_at: dt.datetime = Field(..., description="The open time chosen.")
+    name: str = Field(..., min_length=1, max_length=200, description="Their name.")
+    email: str = Field(
+        ...,
+        max_length=320,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Where YouCanBookMe sends the confirmation.",
+    )
+    turnstile_token: str = Field(
+        ..., min_length=1, description="The Cloudflare Turnstile challenge's token."
+    )
+
+
+class BookingConfirmed(BaseModel):
+    """A booking made: YouCanBookMe has sent its confirmation."""
+
+    booking_id: str = Field(..., description="YouCanBookMe's booking id.")
+    type_id: str = Field(..., description="The booking type.")
+    starts_at: dt.datetime = Field(..., description="When it starts.")
+    ends_at: dt.datetime = Field(..., description="When it ends.")

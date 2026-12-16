@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -25,7 +26,13 @@ def _fixture(name: str) -> dict:
 @pytest.fixture
 def youcanbookme(monkeypatch):
     """YouCanBookMe answering as the owner's page did; counts its intents."""
-    calls: dict = {"intents": 0, "status": 200, "slots": None}
+    calls: dict = {
+        "intents": 0,
+        "status": 200,
+        "slots": None,
+        "confirm": 200,
+        "bookings": [],
+    }
 
     def answer(request: httpx.Request) -> httpx.Response:
         if calls["status"] != 200:
@@ -33,6 +40,15 @@ def youcanbookme(monkeypatch):
         if request.method == "POST":
             calls["intents"] += 1
             return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        if request.url.path.endswith("/confirm"):
+            return httpx.Response(calls["confirm"], json={})
+        if request.method == "PATCH":
+            calls["bookings"].append(json.loads(request.content))
+            return httpx.Response(200, json={})
+        if request.url.path.endswith(_fixture("ycbm-intent.json")["id"]):
+            return httpx.Response(
+                200, json={**_fixture("ycbm-intent-get.json"), "bookingId": "bk_1"}
+            )
         if request.url.path.endswith("/availabilitykey"):
             return httpx.Response(200, json=_fixture("ycbm-availabilitykey.json"))
         body = _fixture("ycbm-availabilities.json")
@@ -151,3 +167,123 @@ async def test_youcanbookme_down_is_a_502(client, youcanbookme) -> None:
     response = await client.get(ROUTE.format("wcs-you-come-to-me"))
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "booking_unavailable"
+
+
+BOOK = "/v1/booking/types/{}/bookings"
+
+
+@pytest.fixture
+def challenge(monkeypatch):
+    """Turnstile set up and answering as ``passed`` says."""
+    state = {"passed": True, "error": None}
+
+    async def verify(token, secret, remote_ip):
+        assert secret == "turnstile-secret"
+        return state["passed"], state["error"]
+
+    monkeypatch.setattr(booking_router, "verify_turnstile", verify)
+    monkeypatch.setattr(
+        booking_router,
+        "get_settings",
+        lambda: SimpleNamespace(TURNSTILE_SECRET_KEY="turnstile-secret"),
+    )
+    return state
+
+
+def _first_open() -> str:
+    slots = _fixture("ycbm-availabilities.json")["slots"]
+    first = min(int(s["startsAt"]) for s in slots)
+    return dt.datetime.fromtimestamp(first / 1000, tz=dt.UTC).isoformat()
+
+
+def _request(starts_at: str) -> dict:
+    return {
+        "starts_at": starts_at,
+        "name": "Ann Example",
+        "email": "ann@example.com",
+        "turnstile_token": "token",
+    }
+
+
+async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["booking_id"] == "bk_1"
+    assert data["type_id"] == "wcs-you-come-to-me"
+    starts = dt.datetime.fromisoformat(data["starts_at"])
+    assert dt.datetime.fromisoformat(data["ends_at"]) - starts == dt.timedelta(hours=1)
+    form = youcanbookme["bookings"][0]["selections"]["form"]
+    assert form == [
+        {"id": "FNAME", "value": "Ann Example"},
+        {"id": "EMAIL", "value": "ann@example.com"},
+    ]
+
+
+async def test_a_time_not_open_is_refused(client, youcanbookme, challenge) -> None:
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request("2026-12-16T03:15:00+00:00"),
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "slot_taken"
+    assert youcanbookme["bookings"] == []
+
+
+async def test_a_time_taken_meanwhile_is_refused(
+    client, youcanbookme, challenge
+) -> None:
+    youcanbookme["confirm"] = 409
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    assert response.status_code == 409
+
+
+async def test_youcanbookme_failing_is_a_502(client, youcanbookme, challenge) -> None:
+    youcanbookme["confirm"] = 500
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "booking_failed"
+
+
+async def test_a_failed_challenge_books_nothing(
+    client, youcanbookme, challenge
+) -> None:
+    challenge["passed"] = False
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    assert response.status_code == 400
+    assert youcanbookme["intents"] == 0
+
+    challenge["error"] = "ConnectError"
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    assert response.status_code == 502
+
+
+async def test_booking_needs_turnstile_set_up_and_a_known_type(
+    client, youcanbookme, monkeypatch
+) -> None:
+    unknown = await client.post(BOOK.format("nothing"), json=_request(_first_open()))
+    assert unknown.status_code == 404
+    monkeypatch.setattr(
+        booking_router,
+        "get_settings",
+        lambda: SimpleNamespace(TURNSTILE_SECRET_KEY=None),
+    )
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    assert response.status_code == 503
+    bad = {**_request(_first_open()), "email": "not an email"}
+    assert (
+        await client.post(BOOK.format("wcs-you-come-to-me"), json=bad)
+    ).status_code == 422

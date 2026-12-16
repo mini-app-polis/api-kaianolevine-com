@@ -35,6 +35,14 @@ TIMEOUT = httpx.Timeout(15.0)
 class YouCanBookMeError(Exception):
     """YouCanBookMe did not answer as expected."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class SlotTaken(YouCanBookMeError):
+    """YouCanBookMe refused the booking: the time is no longer free."""
+
 
 @dataclass(frozen=True)
 class Slot:
@@ -65,7 +73,9 @@ class YouCanBookMe:
         except httpx.HTTPError as exc:
             raise YouCanBookMeError(f"{method} {path}: {type(exc).__name__}") from exc
         if response.status_code >= 400:
-            raise YouCanBookMeError(f"{method} {path}: HTTP {response.status_code}")
+            raise YouCanBookMeError(
+                f"{method} {path}: HTTP {response.status_code}", response.status_code
+            )
         try:
             body = response.json()
         except ValueError as exc:
@@ -94,6 +104,57 @@ class YouCanBookMe:
                 raise YouCanBookMeError("availabilitykey: no key")
             body = await self._request(client, "GET", f"/availabilities/{key}")
         return parse_slots(body)
+
+    async def book(
+        self,
+        subdomain: str,
+        *,
+        starts_at: dt.datetime,
+        time_zone: str,
+        form: list[dict[str, str]],
+    ) -> str:
+        """Book ``starts_at`` on the page ``subdomain`` with the booking form's
+        answers (``{"id": <question code>, "value": ...}``), and return the
+        booking's id. YouCanBookMe sends its own confirmation. Raises
+        SlotTaken when the time has been taken."""
+        millis = str(int(starts_at.timestamp() * 1000))
+        async with httpx.AsyncClient(
+            timeout=TIMEOUT, transport=self._transport
+        ) as client:
+            intent = await self._request(
+                client,
+                "POST",
+                "/intents",
+                json={"subdomain": subdomain, "selections": {"timeZone": time_zone}},
+            )
+            intent_id = intent.get("id")
+            if not isinstance(intent_id, str) or not intent_id:
+                raise YouCanBookMeError("POST /intents: no intent id")
+            await self._request(
+                client,
+                "PATCH",
+                f"/intents/{intent_id}/selections",
+                json={
+                    "selections": {
+                        "startsAt": millis,
+                        "timeZone": time_zone,
+                        "form": form,
+                    }
+                },
+            )
+            try:
+                await self._request(
+                    client, "PATCH", f"/intents/{intent_id}/confirm", json={}
+                )
+            except YouCanBookMeError as exc:
+                if exc.status == 409:
+                    raise SlotTaken("the time is no longer free", 409) from exc
+                raise
+            confirmed = await self._request(client, "GET", f"/intents/{intent_id}")
+        booking_id = confirmed.get("bookingId")
+        if not isinstance(booking_id, str) or not booking_id:
+            raise YouCanBookMeError("confirmed intent: no booking id")
+        return booking_id
 
 
 def parse_slots(body: dict[str, Any]) -> list[Slot]:
