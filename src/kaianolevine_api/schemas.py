@@ -89,6 +89,8 @@ from mini_app_polis.api.contract import (  # noqa: F401 -- re-exported
     RotationRequestAccepted,
     SecretChange,
     SecretChangeKind,
+    SetListItem,
+    SetPublishing,
     SpotifyPlaylistIngest,
     SpotifyPlaylistsIngest,
     SpotifyPlaylistsIngestResponse,
@@ -252,19 +254,6 @@ class SentryWebhookResult(BaseModel):
     )
 
 
-class SetListItem(BaseModel):
-    """Summary view of one set returned by list endpoints."""
-
-    id: uuid.UUID = Field(..., description="Unique identifier for this setlist.")
-    set_date: dt.date = Field(..., description="Calendar date the set was played.")
-    year: int = Field(..., description="Semantic value for year.")
-    venue: str = Field(..., description="Venue name for the set or play.")
-    source_file: str | None = Field(
-        default=None, description="Semantic value for source file."
-    )
-    track_count: int = Field(default=0, description="Semantic value for track count.")
-
-
 class TrackListItem(BaseModel):
     """TODO: describe this class."""
 
@@ -319,6 +308,15 @@ class SetDetail(BaseModel):
         default=None, description="Semantic value for source file."
     )
     track_count: int = Field(default=0, description="Semantic value for track count.")
+    spotify_playlist_url: str | None = Field(
+        default=None, description="The set's Spotify playlist URL, once published."
+    )
+    start_time: dt.time | None = Field(
+        default=None, description="When the set started, once resolved."
+    )
+    swingstation_url: str | None = Field(
+        default=None, description="The set's page on SwingStation, once published."
+    )
     tracks: list[SetTrackListItem] = Field(
         ..., description="Semantic value for tracks."
     )
