@@ -263,7 +263,7 @@ SUCCESSOR_SCOPES = {
 
 def test_deejay_cog_is_retired_for_its_successors() -> None:
     """deejay-cog's code runs nowhere: its functions run its successors,
-    which authenticate as themselves, so it is no longer a machine."""
+    which authenticate as themselves, so it is not a machine."""
     assert reg.declared("deejay-cog") is None
     history = reg.declared("music-history-cog")
     catalog = reg.declared("music-catalog-cog")

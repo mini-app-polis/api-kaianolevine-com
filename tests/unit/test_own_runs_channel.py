@@ -47,8 +47,8 @@ def test_a_development_label_does_not_hide_the_repo() -> None:
         "db-ops · db-backup",
         "music-history-cog",
         "music-history-cog-extra · flow",
-        # deejay-cog is no longer a machine: its old reports' title has no
-        # channel of its own.
+        # deejay-cog is not a machine: its old reports' title has no channel
+        # of its own.
         "deejay-cog · new_music",
     ],
 )

@@ -56,3 +56,8 @@ exemptions:
     reason: "Fleet operational data, not anyone's content: one row per attempt of a CI workflow run on the canonical pipeline in the mini-app-polis repositories, recorded from the org's GitHub webhook to compute delivery metrics. The fleet writes and reads these for itself; no user owns a row, and the delivery route serves public repositories' figures only."
     paths: [src/kaianolevine_api/models.py]
     models: [PipelineRun]
+
+  - rule: API-006
+    reason: "The owner's own DJ data, of which there is one owner: SwingStation stats readings for his DJ profile (migration 124), written only by music-history-cog's machine under catalog.sets.write and read publicly like the sets they describe; and his music discovery list (migration 126), songs he heard and their sightings, written and read only under the discovery scopes, which the music-discoverer role he holds and his sightings-only key carry. No other owner exists to scope a row to."
+    paths: [src/kaianolevine_api/models.py]
+    models: [SwingStationStats, DiscoverySong, DiscoverySighting]
