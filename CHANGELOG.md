@@ -1,3 +1,11 @@
+# [2.120.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.119.0...v2.120.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** declare the Stripe booking key ([bc868e1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bc868e1471ae334870ca36e1b64596eeefe9948f))
+* **secrets:** redeploy production services when a setting they read changes ([a675f95](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a675f95773c3ee29722508f891d66cd748c5cf4a))
+
 # [2.119.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.118.0...v2.119.0) (2026-12-16)
 
 
