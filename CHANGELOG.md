@@ -1,3 +1,15 @@
+# [2.115.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.114.0...v2.115.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.24.0 ([514f298](https://github.com/mini-app-polis/api-kaianolevine-com/commit/514f298ea4e15c368158219f7c21bd1fa4b3ab5d))
+
+
+### Features
+
+* store SwingStation stats readings and serve the latest ([7bd92e1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/7bd92e1aed4fefef7a454120cd8c5ac07b339997))
+
 # [2.114.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.113.0...v2.114.0) (2026-12-16)
 
 
