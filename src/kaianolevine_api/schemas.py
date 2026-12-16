@@ -2639,6 +2639,15 @@ class DiscoverySkip(BaseModel):
 # --- Booking (VN-7) ---------------------------------------------------------
 
 
+class BookingPriceOut(BaseModel):
+    """One price a visitor can choose when booking."""
+
+    id: str = Field(..., description="The option's id, sent back when booking.")
+    label: str = Field(..., description="What the option is called on the form.")
+    amount: int = Field(..., description="In the currency's smallest unit (cents).")
+    currency: str = Field(..., description="ISO currency code, lower case.")
+
+
 class BookingTypeOut(BaseModel):
     """What a booking flow shows of one booking type: its person's name and
     nothing of anyone else."""
@@ -2653,6 +2662,10 @@ class BookingTypeOut(BaseModel):
     )
     late_refund_percent: int = Field(
         ..., description="Percent refunded when cancelled with less notice."
+    )
+    prices: list[BookingPriceOut] = Field(
+        default_factory=list,
+        description="The options to choose from; none means it books free.",
     )
 
 

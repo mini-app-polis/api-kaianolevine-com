@@ -17,8 +17,8 @@ YouCanBookMe, which sends its own confirmation, reminders and calendar
 event. The booking is then recorded; if that fails, the visitor is still
 told it is booked, since YouCanBookMe holds it, and the failure is logged.
 
-The availability answer also states the type's cancellation policy, from
-its flags, so the booking form can say it.
+The availability answer also states the type's cancellation policy and its
+price options, from its flags, so the booking form can show them.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from ..database import get_db_session
 from ..schemas import (
     BookingAvailability,
     BookingConfirmed,
+    BookingPriceOut,
     BookingRequest,
     BookingSlot,
     BookingTypeOut,
@@ -93,6 +94,7 @@ async def booking_availability(
     zone = ZoneInfo(person.time_zone)
     rules = await svc.booking_rules(session, type_id)
     policy = await svc.refund_policy(session, type_id)
+    prices = await svc.price_options(session, type_id)
     try:
         slots = await _open_times(get_youcanbookme(), kind.youcanbookme_subdomain)
     except YouCanBookMeError as exc:
@@ -110,6 +112,7 @@ async def booking_availability(
             time_zone=person.time_zone,
             refund_notice_hours=policy.refund_notice_hours,
             late_refund_percent=policy.late_refund_percent,
+            prices=[BookingPriceOut(**p.model_dump()) for p in prices],
         ),
         slots=[
             BookingSlot(starts_at=s.starts_at, ends_at=s.starts_at + duration)

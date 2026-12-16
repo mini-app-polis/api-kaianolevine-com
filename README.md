@@ -60,7 +60,7 @@ Route groups:
 - `/v1/webhooks/sentry` — Sentry internal-integration issue webhook; opens, reopens and closes one GitHub Issue per production Sentry issue (signature-verified)
 - `/v1/notify` — ad-hoc Discord notifications for cogs and scripts
 - `/v1/contact` — public contact form (CORS + Turnstile gated)
-- `/v1/booking/types/{id}/availability`, `/v1/booking/types/{id}/bookings` — booking on the owner's sites through YouCanBookMe: a type's open times, its length and its cancellation policy (flags `flags.booking.<type>.*`), and booking one (Turnstile gated). Each booking made is recorded in `bookings`; types are `config_data/booking_types.yaml`
+- `/v1/booking/types/{id}/availability`, `/v1/booking/types/{id}/bookings` — booking on the owner's sites through YouCanBookMe: a type's open times, its length, its cancellation policy and its price options (flags `flags.booking.<type>.*`; Stripe holds no products or prices), and booking one (Turnstile gated). Each booking made is recorded in `bookings`; types are `config_data/booking_types.yaml`
 - `/v1/resume` — resume PDF proxy (Google Drive)
 - `/v1/wcs/transcripts`, `/v1/wcs/notes`, `/v1/wcs/notes/all`, `/v1/wcs/notes/{id}` — WCS notes pipeline (legacy)
 - `/v1/wcs/sources` — ingest WCS lesson extractions

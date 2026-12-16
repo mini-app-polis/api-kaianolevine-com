@@ -392,3 +392,67 @@ async def test_the_owner_changes_the_policy_with_no_deploy(
     await _set(client, "late_refund_percent", "150")
     kind = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]["type"]
     assert (kind["refund_notice_hours"], kind["late_refund_percent"]) == (24, 0)
+
+
+# ── price options (migration 130) ─────────────────────────────────────────
+
+
+async def _prices(client, type_id: str = "wcs-you-come-to-me") -> list[dict]:
+    data = (await client.get(ROUTE.format(type_id))).json()["data"]
+    return data["type"]["prices"]
+
+
+async def test_the_seeded_price_options_are_served(client, youcanbookme) -> None:
+    assert await _prices(client) == [
+        {"id": "regular", "label": "Regular", "amount": 7000, "currency": "usd"},
+        {
+            "id": "discounted",
+            "label": "Discounted rate",
+            "amount": 5000,
+            "currency": "usd",
+        },
+        {"id": "cash", "label": "Pay in cash", "amount": 0, "currency": "usd"},
+    ]
+
+
+async def test_a_type_with_no_price_options_books_free(client, youcanbookme) -> None:
+    assert await _prices(client, "general-meeting") == []
+
+
+async def test_the_owner_changes_the_price_options_with_no_deploy(
+    client, youcanbookme
+) -> None:
+    await _set(
+        client,
+        "prices",
+        json.dumps(
+            [
+                {"id": "regular", "label": "Regular", "amount": 7500},
+                {"id": "regular", "label": "Again", "amount": 1},
+                {"id": "bad", "label": "Negative", "amount": -5},
+                {"label": "No id", "amount": 100},
+                "not an option",
+                {"id": "cash", "label": "Pay in cash", "amount": 0},
+            ]
+        ),
+    )
+    assert [(p["id"], p["amount"]) for p in await _prices(client)] == [
+        ("regular", 7500),
+        ("cash", 0),
+    ]
+
+
+async def test_price_options_that_are_off_or_unreadable_give_none(
+    client, youcanbookme
+) -> None:
+    await _set(client, "prices", "not json")
+    assert await _prices(client) == []
+    await _set(client, "prices", '{"id": "regular"}')
+    assert await _prices(client) == []
+    await _set(
+        client,
+        "prices",
+        '[{"id": "regular", "label": "R", "amount": 1}]',
+        enabled=False,
+    )
+    assert await _prices(client) == []

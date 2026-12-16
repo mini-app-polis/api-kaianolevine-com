@@ -5,7 +5,9 @@ code: whose it is and which YouCanBookMe page books it. How long a booking
 lasts and the buffer kept around other commitments are the owner's to change
 at any time, so they are feature flags (``flags.booking.<type>.duration_minutes``
 and ``.buffer_minutes``, migration 127), and so is its cancellation policy
-(``.refund_notice_hours`` and ``.late_refund_percent``, migration 129). Each
+(``.refund_notice_hours`` and ``.late_refund_percent``, migration 129), and
+so are its price options (``.prices``, migration 130), which Stripe never
+holds: a payment carries the type and option in its metadata. Each
 type belongs to one person, and what is shown for it names that person and
 no one else. A booking made is recorded (``record_booking``), so payment and
 refunds have somewhere to keep what was charged and refunded.
@@ -23,6 +25,7 @@ widened by the buffer on each side, overlaps no commitment.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -45,6 +48,9 @@ DEFAULT_DURATION_MINUTES = 60
 #: a full refund with a day's notice, nothing with less.
 DEFAULT_REFUND_NOTICE_HOURS = 24
 DEFAULT_LATE_REFUND_PERCENT = 0
+
+#: The currency every price option is in.
+CURRENCY = "usd"
 
 #: A booking's status once YouCanBookMe has confirmed it.
 BOOKED = "booked"
@@ -225,6 +231,51 @@ async def refund_policy(session: AsyncSession, type_id: str) -> RefundPolicy:
             continue
         values[rule] = value
     return RefundPolicy(**values)
+
+
+class PriceOption(BaseModel):
+    """One price a visitor can choose for a booking type."""
+
+    id: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=40)
+    label: str = Field(..., min_length=1, max_length=80)
+    amount: int = Field(..., ge=0, le=1_000_000, description="In cents.")
+    currency: str = Field(default=CURRENCY)
+
+
+async def price_options(session: AsyncSession, type_id: str) -> list[PriceOption]:
+    """The type's price options from its flag, in the flag's order. A flag
+    that is missing, off or not a JSON list gives none: the type books free.
+    An option that is malformed, or repeats an earlier id, is left out."""
+    name = flag_name(type_id, "prices")
+    row = (
+        await session.execute(select(FeatureFlag).where(FeatureFlag.name == name))
+    ).scalar_one_or_none()
+    if row is None or not row.enabled:
+        return []
+    try:
+        raw = json.loads(row.value or "")
+    except json.JSONDecodeError:
+        _log.warning("%s %s is not JSON: ignored", LOG_WARNING, name)
+        return []
+    if not isinstance(raw, list):
+        _log.warning("%s %s is not a list: ignored", LOG_WARNING, name)
+        return []
+    options: list[PriceOption] = []
+    for item in raw:
+        try:
+            option = PriceOption.model_validate(
+                {**item, "currency": CURRENCY} if isinstance(item, dict) else item
+            )
+        except ValueError:
+            _log.warning("%s %s holds a malformed option: left out", LOG_WARNING, name)
+            continue
+        if any(o.id == option.id for o in options):
+            _log.warning(
+                "%s %s repeats option %s: left out", LOG_WARNING, name, option.id
+            )
+            continue
+        options.append(option)
+    return options
 
 
 async def record_booking(
