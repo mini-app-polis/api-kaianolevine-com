@@ -138,10 +138,17 @@ MACHINES: tuple[Machine, ...] = (
     ),
     Machine(
         name="transcription-cog",
-        roles=("wcs-writer", "pipeline-writer", "task-requester", "notifier"),
+        roles=(
+            "wcs-writer",
+            "pipeline-writer",
+            "task-requester",
+            "transcription-claim-releaser",
+            "notifier",
+        ),
         notes=(
             "POST /v1/wcs/sources, /v1/wcs/transcripts, /v1/evaluations, "
-            "/v1/tasks (a voice note's task)."
+            "/v1/tasks (a voice note's task), "
+            "/v1/transcription/runs/claims/release (a file it moved out)."
         ),
         task_sources=("voicenote",),
     ),

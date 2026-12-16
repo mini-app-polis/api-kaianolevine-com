@@ -106,6 +106,8 @@ from mini_app_polis.api.contract import (  # noqa: F401 -- re-exported
     TidalPlaylistIngest,
     TidalPlaylistsIngest,
     TidalPlaylistsIngestResponse,
+    TranscriptionClaimRelease,
+    TranscriptionClaimReleased,
     TranscriptionRunAccepted,
     TranscriptionRunRequest,
     WcsDrillPurposeItem,

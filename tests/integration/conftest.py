@@ -475,6 +475,7 @@ _DEV_ROLES = {
     "wiki-operator": ["wcs.wiki.operate"],
     "deejay-trigger": ["deejay.runs.create"],
     "transcription-trigger": ["transcription.runs.create"],
+    "transcription-claim-releaser": ["transcription.claims.release"],
     "task-requester": ["tasks.requests.create", "tasks.requests.update"],
     "task-filer": ["tasks.requests.create"],
     "sweep-requester": ["tasks.sweeps.create"],

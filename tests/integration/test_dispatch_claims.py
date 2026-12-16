@@ -164,6 +164,37 @@ async def test_releasing_what_was_not_acquired_does_nothing(db_session) -> None:
     assert await _row(db_session, drive_file_id="f-1") is not None
 
 
+async def test_releasing_a_file_frees_it_with_its_attempts(db_session) -> None:
+    """A file its cog moved out, then moved back in, is a first ask again."""
+    await _claim(db_session, T0)
+    await _claim(db_session, LATER)  # a renewal: attempts 2
+
+    released = await claims.release_file(db_session, scope=SCOPE, drive_file_id="f-1")
+
+    assert released is True
+    again = await _claim(db_session, LATER + dt.timedelta(minutes=1))
+    assert again.acquired
+    assert again.attempts == 1
+
+
+async def test_releasing_a_file_with_no_claim_is_not_an_error(db_session) -> None:
+    released = await claims.release_file(db_session, scope=SCOPE, drive_file_id="f-1")
+    assert released is False
+
+
+async def test_releasing_a_file_leaves_other_scopes_and_revisions(db_session) -> None:
+    other = claims.scope_for("transcription", "wcs-transcripts")
+    await _claim(db_session, T0)
+    await _claim(db_session, T0, scope=other)
+    await _claim(db_session, T0, revision="2026-09-26T12:00:00Z")
+
+    await claims.release_file(db_session, scope=SCOPE, drive_file_id="f-1")
+
+    assert await _row(db_session, scope=SCOPE, revision="") is None
+    assert await _row(db_session, scope=other) is not None
+    assert await _row(db_session, scope=SCOPE, revision="2026-09-26T12:00:00Z")
+
+
 # ── POST /v1/transcription/runs ──────────────────────────────────────────
 
 
@@ -817,3 +848,33 @@ async def test_claims_are_not_activity(client) -> None:
     from kaianolevine_api.config import get_settings
 
     assert "dispatch_claims" in get_settings().NOTIFY_SUPPRESSED_TABLES
+
+
+# ── POST /v1/transcription/runs/claims/release ──────────────────────────
+
+
+async def test_a_file_moved_back_after_release_is_enqueued_again(client) -> None:
+    """Set aside, released, renamed and moved back: a job on the next tick."""
+    body = {"mode": "wcs-transcripts", "drive_file_id": "f-1"}
+    with patch.object(
+        transcription_dispatch, "dispatch_transcription", _transcription()
+    ) as dispatched:
+        await client.post("/v1/transcription/runs", json=body)
+        released = await client.post("/v1/transcription/runs/claims/release", json=body)
+        again = await client.post("/v1/transcription/runs", json=body)
+
+    assert released.status_code == 200, released.text
+    assert released.json()["data"] == {**body, "released": True}
+    assert again.status_code == 202, again.text
+    assert again.json()["data"]["deduplicated"] is False
+    assert dispatched.await_count == 2
+
+
+async def test_releasing_an_unclaimed_file_answers_released_false(client) -> None:
+    response = await client.post(
+        "/v1/transcription/runs/claims/release",
+        json={"mode": "voicenotes", "drive_file_id": "never-asked"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["released"] is False

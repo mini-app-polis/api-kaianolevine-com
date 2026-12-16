@@ -44,6 +44,11 @@ insert-or-renew for all of them, one update and one select for the ones it
 did not take, and one commit (:func:`claim_many`). Recording and releasing
 are bulk too.
 
+**A file that has left its inbox gives its claim back.** The cog that
+moved it says so (:func:`release_file`), and the row is deleted: the work
+the claim guarded is done, and a file moved back in — renamed by hand, say
+— is new work on the next tick rather than a wait for the window.
+
 **The window must outlast the queue.** It has to be longer than the most
 a job can spend in flight — the queue's maximum receive count times its
 visibility timeout — or a file still being retried is dispatched a second
@@ -413,6 +418,30 @@ async def release(session: AsyncSession, claim: Claim) -> None:
     """Give back a claim whose job never reached the queue (see
     :func:`release_all`)."""
     await release_all(session, [claim])
+
+
+async def release_file(
+    session: AsyncSession, *, scope: str, drive_file_id: str
+) -> bool:
+    """Give back the presence claim on a file its cog has moved out.
+
+    Deletes the row, attempts and all: the job is done, so a file that
+    comes back starts afresh. A revision claim is left alone — its file
+    never leaves. True when there was a claim to give back. Commits.
+    """
+    result = await session.execute(
+        delete(DispatchClaim)
+        .where(
+            DispatchClaim.scope == scope,
+            DispatchClaim.drive_file_id == drive_file_id,
+            DispatchClaim.revision == "",
+        )
+        .returning(DispatchClaim.id)
+        .execution_options(synchronize_session=False)
+    )
+    released = result.first() is not None
+    await session.commit()
+    return released
 
 
 def capped_message(claim: Claim) -> str:
