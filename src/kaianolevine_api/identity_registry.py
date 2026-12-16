@@ -121,7 +121,8 @@ MACHINES: tuple[Machine, ...] = (
         roles=("set-history-writer", "notifier"),
         notes=(
             "POST /v1/ingest, /v1/spotify/playlists, /v1/tidal/playlists, "
-            "/v1/sets/{id}/publishing (catalog.sets.write), "
+            "/v1/sets/{id}/publishing, /v1/swingstation/stats "
+            "(catalog.sets.write), "
             "/v1/live-plays (catalog.plays.write), /v1/notify (run reports)."
         ),
     ),

@@ -2184,3 +2184,21 @@ class PipelineRun(Base):
     recorded_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class SwingStationStats(Base):
+    """One reading of the DJ's SwingStation stats (migration 124)."""
+
+    __tablename__ = "swingstation_stats"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    captured_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    totals: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    sets: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]"
+    )
+    top_songs: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]"
+    )

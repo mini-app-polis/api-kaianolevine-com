@@ -49,6 +49,7 @@ Route groups:
 - `/v1/stats/collection` — the complete collection: every song on record, versions merged, marked with the years it was played
 - `/v1/spotify/playlists` — Spotify playlist catalog
 - `/v1/tidal/playlists` — TIDAL playlist catalog
+- `/v1/swingstation/stats` — the DJ's SwingStation stats: music-history-cog stores each reading (`POST`, `catalog.sets.write`, migration 124); the latest is public (`GET`)
 - `/v1/spotify/authorize`, `/v1/spotify/callback` — deejay-cog Spotify token re-authorisation
 - `/v1/tidal/authorize`, `/v1/tidal/callback` — owner's TIDAL sign-in, saving the refresh token music-history-cog uses
 - `/v1/live-plays`, `/v1/live-plays/recent` — VirtualDJ live play history

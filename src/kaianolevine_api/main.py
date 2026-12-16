@@ -51,6 +51,7 @@ from .routers import (
     spotify_reauth,
     standards,
     stats,
+    swingstation,
     tasks,
     tidal,
     tidal_auth,
@@ -377,6 +378,7 @@ def _build_app() -> FastAPI:
     app.include_router(spotify.router, prefix="/v1", tags=["spotify"])
     app.include_router(spotify_reauth.router, prefix="/v1", tags=["spotify"])
     app.include_router(tidal.router, prefix="/v1", tags=["tidal"])
+    app.include_router(swingstation.router, prefix="/v1", tags=["swingstation"])
     app.include_router(tidal_auth.router, prefix="/v1", tags=["tidal"])
     app.include_router(ingest.router, prefix="/v1", tags=["ingest"])
     app.include_router(live_plays.router, prefix="/v1", tags=["live-plays"])
