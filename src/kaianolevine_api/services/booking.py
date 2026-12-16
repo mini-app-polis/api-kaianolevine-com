@@ -52,8 +52,10 @@ DEFAULT_LATE_REFUND_PERCENT = 0
 #: The currency every price option is in.
 CURRENCY = "usd"
 
-#: A booking's status once YouCanBookMe has confirmed it.
+#: A booking's status once YouCanBookMe has confirmed it, and once its
+#: payment has been captured too.
 BOOKED = "booked"
+PAID = "paid"
 
 TYPES_PATH = (
     Path(__file__).resolve().parent.parent / "config_data" / "booking_types.yaml"
@@ -285,14 +287,21 @@ async def record_booking(
     type_id: str,
     booking_id: str,
     starts_at: dt.datetime,
+    option: PriceOption | None = None,
+    payment_intent_id: str | None = None,
+    paid: bool = False,
 ) -> Booking:
-    """Record a booking YouCanBookMe confirmed, and commit."""
+    """Record a booking YouCanBookMe confirmed, with the option chosen and its
+    payment, and commit."""
     row = Booking(
         owner_id=owner_id,
         type_id=type_id,
         youcanbookme_booking_id=booking_id,
         starts_at=starts_at,
-        status=BOOKED,
+        price_nickname=option.label if option else None,
+        amount=option.amount if option else None,
+        payment_intent_id=payment_intent_id,
+        status=PAID if paid else BOOKED,
     )
     session.add(row)
     await session.commit()

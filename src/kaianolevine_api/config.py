@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     CONTACT_TO_EMAIL: str | None = None
     CONTACT_FROM_EMAIL: str | None = None
     TURNSTILE_SECRET_KEY: str | None = None
+    # A restricted Stripe key (test mode outside production) for booking
+    # payments: PaymentIntents and refunds. Unset, a priced booking answers 503.
+    STRIPE_BOOKING_API_KEY: str | None = None
 
     # Discord notifications (GitHub CI failures + the /notify route).
     # The fallback webhook, and the destination for any channel whose own

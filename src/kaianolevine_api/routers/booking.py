@@ -1,6 +1,7 @@
 """Booking on the owner's sites, through YouCanBookMe underneath (VN-7).
 
 GET  /v1/booking/types/{type_id}/availability   the type and its open times (public)
+POST /v1/booking/types/{type_id}/payments       open a card payment for an option (public)
 POST /v1/booking/types/{type_id}/bookings       book one of them (public, Turnstile)
 
 Public: the sites' booking flow reads it for visitors. It shows only the
@@ -19,6 +20,12 @@ told it is booked, since YouCanBookMe holds it, and the failure is logged.
 
 The availability answer also states the type's cancellation policy and its
 price options, from its flags, so the booking form can show them.
+
+A type with price options is booked with one of them. An option that costs
+something is paid by card (services/stripe_payments.py): the payments route
+opens a manual-capture PaymentIntent, the browser authorizes the card with
+Stripe.js, and the book call checks the authorization, books, then captures.
+A booking that fails releases the authorization, so nothing is charged.
 """
 
 from __future__ import annotations
@@ -32,10 +39,13 @@ from mini_app_polis.logger import LOG_FAILURE, get_logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
+from ..config import get_settings as _app_settings
 from ..database import get_db_session
 from ..schemas import (
     BookingAvailability,
     BookingConfirmed,
+    BookingPaymentStart,
+    BookingPaymentStarted,
     BookingPriceOut,
     BookingRequest,
     BookingSlot,
@@ -45,6 +55,13 @@ from ..schemas import (
     success_envelope,
 )
 from ..services import booking as svc
+from ..services.stripe_payments import (
+    AUTHORIZED,
+    SOURCE,
+    Intent,
+    StripeError,
+    StripePayments,
+)
 from ..services.turnstile import verify_turnstile
 from ..services.youcanbookme import Slot, SlotTaken, YouCanBookMe, YouCanBookMeError
 
@@ -60,6 +77,31 @@ def get_youcanbookme() -> YouCanBookMe:
     """The YouCanBookMe client. Tests replace this function; it is called,
     not injected, so the route's only dependency is the database session."""
     return YouCanBookMe()
+
+
+def get_stripe() -> StripePayments | None:
+    """The Stripe client, or None when no key is set. Tests replace this
+    function, as they do get_youcanbookme."""
+    key = (_app_settings().STRIPE_BOOKING_API_KEY or "").strip()
+    return StripePayments(key) if key else None
+
+
+def _metadata(type_id: str, option: svc.PriceOption, starts_at: dt.datetime) -> dict:
+    """What a booking payment says it is for, in Stripe."""
+    return {
+        "source": SOURCE,
+        "booking_type": type_id,
+        "option_id": option.id,
+        "option_label": option.label,
+        "starts_at": starts_at.astimezone(dt.UTC).isoformat(),
+    }
+
+
+def _option(options: list[svc.PriceOption], option_id: str | None) -> svc.PriceOption:
+    option = next((o for o in options if o.id == option_id), None)
+    if option is None:
+        raise api_error(422, "invalid_option", "Choose one of the type's price options")
+    return option
 
 
 async def _open_times(client: YouCanBookMe, subdomain: str) -> list[Slot]:
@@ -123,13 +165,100 @@ async def booking_availability(
 
 
 @router.post(
+    "/booking/types/{type_id}/payments",
+    response_model=Envelope[BookingPaymentStarted],
+    summary="Open a card payment for a booking",
+    description="Opens a manual-capture Stripe PaymentIntent for the chosen"
+    " option's amount; the browser authorizes the card on it with Stripe.js,"
+    " and nothing is charged until the booking is made. Intentionally public:"
+    " the booking flow calls it for visitors, and it charges nothing.",
+)
+async def start_payment(
+    type_id: str,
+    payload: BookingPaymentStart = Body(..., embed=False),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[BookingPaymentStarted]:
+    """404 for an unknown type, 422 for an unknown option, 400 for an option
+    that costs nothing, 503 with no Stripe key, 502 when Stripe fails."""
+    if type_id not in svc.booking_config().types:
+        raise api_error(404, "not_found", "No such booking type")
+    if payload.starts_at.tzinfo is None:
+        raise api_error(422, "invalid_time", "starts_at needs a time zone")
+    option = _option(await svc.price_options(session, type_id), payload.option_id)
+    if option.amount == 0:
+        raise api_error(
+            400, "no_payment_needed", "This option is booked without a card"
+        )
+    stripe = get_stripe()
+    if stripe is None:
+        raise api_error(503, "booking_unavailable", "Payment is not set up")
+    try:
+        intent = await stripe.authorize(
+            amount=option.amount,
+            currency=option.currency,
+            metadata=_metadata(type_id, option, payload.starts_at),
+        )
+    except StripeError as exc:
+        _log.warning("%s Stripe payment not opened: %s", LOG_FAILURE, exc)
+        raise api_error(502, "payment_failed", "Payment could not be opened") from exc
+    if not intent.client_secret:
+        raise api_error(502, "payment_failed", "Payment could not be opened")
+    data = BookingPaymentStarted(
+        payment_intent_id=intent.id,
+        client_secret=intent.client_secret,
+        amount=intent.amount,
+        currency=intent.currency,
+    )
+    return success_envelope(data, count=1, total=1)
+
+
+async def _authorized(
+    stripe: StripePayments,
+    intent_id: str,
+    type_id: str,
+    option: svc.PriceOption,
+    starts_at: dt.datetime,
+) -> Intent:
+    """The PaymentIntent, when it is authorized for exactly this booking."""
+    try:
+        intent = await stripe.get(intent_id)
+    except StripeError as exc:
+        _log.warning("%s Stripe payment not read: %s", LOG_FAILURE, exc)
+        raise api_error(502, "payment_failed", "Payment could not be checked") from exc
+    expected = _metadata(type_id, option, starts_at)
+    matches = all(intent.metadata.get(k) == v for k, v in expected.items())
+    if (
+        intent.status != AUTHORIZED
+        or intent.amount != option.amount
+        or intent.currency != option.currency
+        or not matches
+    ):
+        raise api_error(
+            402, "payment_not_authorized", "The card is not authorized for this booking"
+        )
+    return intent
+
+
+async def _release(stripe: StripePayments | None, intent: Intent | None) -> None:
+    """Cancel an authorization a failed booking leaves. Logs, never raises."""
+    if stripe is None or intent is None:
+        return
+    try:
+        await stripe.cancel(intent.id)
+    except StripeError as exc:
+        _log.error("%s payment %s not released: %s", LOG_FAILURE, intent.id, exc)
+
+
+@router.post(
     "/booking/types/{type_id}/bookings",
     response_model=Envelope[BookingConfirmed],
     summary="Book an open time",
     description="Books one of a type's open times through YouCanBookMe, which"
     " sends the confirmation. Intentionally public, gated as the contact form"
-    " is by a Cloudflare Turnstile token rather than a bearer token. 409 when"
-    " the time is not open.",
+    " is by a Cloudflare Turnstile token rather than a bearer token. A type"
+    " with price options needs one; an option that costs something needs its"
+    " authorized payment, captured once the booking is made and released if"
+    " it is not. 409 when the time is not open.",
 )
 async def book(
     type_id: str,
@@ -163,6 +292,21 @@ async def book(
     starts_at = payload.starts_at
     if starts_at.tzinfo is None:
         raise api_error(422, "invalid_time", "starts_at needs a time zone")
+    options = await svc.price_options(session, type_id)
+    option = _option(options, payload.option_id) if options else None
+    stripe: StripePayments | None = None
+    intent: Intent | None = None
+    if option is not None and option.amount > 0:
+        stripe = get_stripe()
+        if stripe is None:
+            raise api_error(503, "booking_unavailable", "Payment is not set up")
+        if not payload.payment_intent_id:
+            raise api_error(
+                402, "payment_not_authorized", "This option is paid by card first"
+            )
+        intent = await _authorized(
+            stripe, payload.payment_intent_id, type_id, option, starts_at
+        )
     try:
         open_now = await client.open_times(kind.youcanbookme_subdomain)
         offered = {s.starts_at for s in svc.offered(open_now, rules, zone)}
@@ -178,14 +322,34 @@ async def book(
             ],
         )
     except SlotTaken as exc:
+        await _release(stripe, intent)
         raise api_error(409, "slot_taken", "That time is not open") from exc
     except YouCanBookMeError as exc:
+        await _release(stripe, intent)
         _log.warning("%s YouCanBookMe booking: %s", LOG_FAILURE, exc)
         raise api_error(
             502, "booking_failed", "The booking could not be made just now"
         ) from exc
+    except Exception:
+        await _release(stripe, intent)
+        raise
     finally:
         _cache.pop(kind.youcanbookme_subdomain, None)
+    paid = False
+    if stripe is not None and intent is not None:
+        try:
+            await stripe.capture(intent.id)
+            paid = True
+        except StripeError as exc:
+            # The booking stands and the card stays authorized; the owner
+            # captures it from Stripe's dashboard.
+            _log.error(
+                "%s booking %s made but payment %s not captured: %s",
+                LOG_FAILURE,
+                booking_id,
+                intent.id,
+                exc,
+            )
     try:
         await svc.record_booking(
             session,
@@ -193,6 +357,9 @@ async def book(
             type_id=type_id,
             booking_id=booking_id,
             starts_at=starts_at,
+            option=option,
+            payment_intent_id=intent.id if intent else None,
+            paid=paid,
         )
     except Exception:
         await session.rollback()
