@@ -84,9 +84,12 @@ class YouCanBookMe:
             raise YouCanBookMeError(f"{method} {path}: not an object")
         return body
 
-    async def open_times(self, subdomain: str) -> list[Slot]:
+    async def open_times(
+        self, subdomain: str, *, appointment_type: str | None = None
+    ) -> list[Slot]:
         """The open start times of the booking page ``subdomain``, soonest
-        first, as YouCanBookMe offers them (typically the coming weeks)."""
+        first, as YouCanBookMe offers them (typically the coming weeks). A
+        page with appointment types offers times for the one chosen."""
         async with httpx.AsyncClient(
             timeout=TIMEOUT, transport=self._transport
         ) as client:
@@ -96,6 +99,10 @@ class YouCanBookMe:
             intent_id = intent.get("id")
             if not isinstance(intent_id, str) or not intent_id:
                 raise YouCanBookMeError("POST /intents: no intent id")
+            if appointment_type:
+                await self._select(
+                    client, intent_id, {"appointmentTypeIds": [appointment_type]}
+                )
             key_body = await self._request(
                 client, "GET", f"/intents/{intent_id}/availabilitykey"
             )
@@ -105,6 +112,16 @@ class YouCanBookMe:
             body = await self._request(client, "GET", f"/availabilities/{key}")
         return parse_slots(body)
 
+    async def _select(
+        self, client: httpx.AsyncClient, intent_id: str, selections: dict[str, Any]
+    ) -> None:
+        """Set some of an intent's selections. The body is the selections
+        themselves: YouCanBookMe ignores fields it does not know, wrapped
+        ones included, and answers 200 either way."""
+        await self._request(
+            client, "PATCH", f"/intents/{intent_id}/selections", json=selections
+        )
+
     async def book(
         self,
         subdomain: str,
@@ -112,36 +129,39 @@ class YouCanBookMe:
         starts_at: dt.datetime,
         time_zone: str,
         form: list[dict[str, str]],
+        appointment_type: str | None = None,
+        location: dict[str, str] | None = None,
     ) -> str:
         """Book ``starts_at`` on the page ``subdomain`` with the booking form's
         answers (``{"id": <question code>, "value": ...}``), and return the
-        booking's id. YouCanBookMe sends its own confirmation. Raises
-        SlotTaken when the time has been taken."""
-        millis = str(int(starts_at.timestamp() * 1000))
+        booking's id. ``appointment_type`` chooses one of the page's
+        appointment types; ``location`` (``{"id": <location id>, "value":
+        ...}``) answers a location the booker gives, such as an address.
+        YouCanBookMe sends its own confirmation. Raises SlotTaken when the
+        time has been taken."""
+        millis = int(starts_at.timestamp() * 1000)
         async with httpx.AsyncClient(
             timeout=TIMEOUT, transport=self._transport
         ) as client:
             intent = await self._request(
-                client,
-                "POST",
-                "/intents",
-                json={"subdomain": subdomain, "selections": {"timeZone": time_zone}},
+                client, "POST", "/intents", json={"subdomain": subdomain}
             )
             intent_id = intent.get("id")
             if not isinstance(intent_id, str) or not intent_id:
                 raise YouCanBookMeError("POST /intents: no intent id")
-            await self._request(
-                client,
-                "PATCH",
-                f"/intents/{intent_id}/selections",
-                json={
-                    "selections": {
-                        "startsAt": millis,
-                        "timeZone": time_zone,
-                        "form": form,
-                    }
-                },
+            # In the order the page's own booking flow sets them: the
+            # appointment type decides the times, and the time the locations.
+            if appointment_type:
+                await self._select(
+                    client, intent_id, {"appointmentTypeIds": [appointment_type]}
+                )
+            await self._select(
+                client, intent_id, {"startsAt": millis, "timeZone": time_zone}
             )
+            answers: dict[str, Any] = {"form": form}
+            if location is not None:
+                answers["location"] = location
+            await self._select(client, intent_id, answers)
             try:
                 await self._request(
                     client, "PATCH", f"/intents/{intent_id}/confirm", json={}

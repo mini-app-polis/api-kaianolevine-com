@@ -169,6 +169,34 @@ def test_the_booking_types_in_this_deploy_are_valid() -> None:
     assert config.people[kind.person].time_zone == "America/Chicago"
 
 
+def test_the_i_come_to_you_type_asks_for_the_booker_s_address() -> None:
+    kind = load_config().types["wcs-i-come-to-you"]
+    assert kind.youcanbookme_subdomain == "kaiano-wcs-icometoyou"
+    assert kind.address_location is not None
+    assert kind.youcanbookme_appointment_type is None
+
+
+def test_the_swingesota_types_are_one_page_with_two_appointment_types() -> None:
+    types = load_config().types
+    long, short = types["wcs-swingesota"], types["wcs-swingesota-25"]
+    assert long.youcanbookme_subdomain == short.youcanbookme_subdomain
+    assert long.youcanbookme_subdomain == "kaiano-wcs-swingesota"
+    assert long.youcanbookme_appointment_type
+    assert short.youcanbookme_appointment_type
+    assert long.youcanbookme_appointment_type != short.youcanbookme_appointment_type
+    assert long.address_location is None
+
+
+def test_an_address_location_is_a_page_location_id() -> None:
+    with pytest.raises(ValueError):
+        BookingType(
+            person="kaiano",
+            title="x",
+            youcanbookme_subdomain="x",
+            address_location="Somewhere",
+        )
+
+
 def test_the_convention_type_is_its_own_page() -> None:
     config = load_config()
     kind = config.types["wcs-convention"]
@@ -243,13 +271,67 @@ async def test_a_booking_walks_the_intent_to_its_booking_id() -> None:
     assert [(m, p) for m, p, _ in seen] == [
         ("POST", "/v1/intents"),
         ("PATCH", f"/v1/intents/{intent}/selections"),
+        ("PATCH", f"/v1/intents/{intent}/selections"),
         ("PATCH", f"/v1/intents/{intent}/confirm"),
         ("GET", f"/v1/intents/{intent}"),
     ]
-    assert seen[0][2]["subdomain"] == "kaiano-wcs-youcometome"
-    selections = seen[1][2]["selections"]
-    assert selections["startsAt"] == str(int(starts.timestamp() * 1000))
-    assert selections["form"] == form
+    assert seen[0][2] == {"subdomain": "kaiano-wcs-youcometome"}
+    # The selections are the body itself: YouCanBookMe ignores them wrapped.
+    assert seen[1][2] == {
+        "startsAt": int(starts.timestamp() * 1000),
+        "timeZone": "America/Chicago",
+    }
+    assert seen[2][2] == {"form": form}
+
+
+async def test_a_booking_chooses_the_appointment_type_first_and_the_location_last() -> (
+    None
+):
+    transport, seen = _booking_transport()
+    starts = dt.datetime(2026, 12, 18, 18, 0, tzinfo=dt.UTC)
+    location = {"id": "loc_1", "value": "12 Main St"}
+
+    await YouCanBookMe(transport=transport).book(
+        "kaiano-wcs-swingesota",
+        starts_at=starts,
+        time_zone="America/Chicago",
+        form=[],
+        appointment_type="jsid1",
+        location=location,
+    )
+
+    patches = [body for m, p, body in seen if p.endswith("/selections")]
+    assert patches == [
+        {"appointmentTypeIds": ["jsid1"]},
+        {"startsAt": int(starts.timestamp() * 1000), "timeZone": "America/Chicago"},
+        {"form": [], "location": location},
+    ]
+
+
+async def test_open_times_for_an_appointment_type_choose_it_before_the_key() -> None:
+    seen: list[tuple[str, str, dict]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        seen.append((request.method, request.url.path, body))
+        if request.method == "POST":
+            return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        if request.method == "PATCH":
+            return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        if request.url.path.endswith("/availabilitykey"):
+            return httpx.Response(200, json=_fixture("ycbm-availabilitykey.json"))
+        return httpx.Response(200, json=_fixture("ycbm-availabilities.json"))
+
+    client = YouCanBookMe(transport=httpx.MockTransport(answer))
+    await client.open_times("kaiano-wcs-swingesota", appointment_type="jsid1")
+
+    intent = _fixture("ycbm-intent.json")["id"]
+    assert [(m, p) for m, p, _ in seen][:3] == [
+        ("POST", "/v1/intents"),
+        ("PATCH", f"/v1/intents/{intent}/selections"),
+        ("GET", f"/v1/intents/{intent}/availabilitykey"),
+    ]
+    assert seen[1][2] == {"appointmentTypeIds": ["jsid1"]}
 
 
 async def test_a_refused_confirm_is_a_taken_slot() -> None:

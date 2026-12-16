@@ -2667,6 +2667,9 @@ class BookingTypeOut(BaseModel):
         default_factory=list,
         description="The options to choose from; none means it books free.",
     )
+    asks_address: bool = Field(
+        default=False, description="Whether booking it needs the booker's address."
+    )
 
 
 class BookingSlot(BaseModel):
@@ -2769,6 +2772,11 @@ class BookingRequest(BaseModel):
         pattern=r"^pi_[A-Za-z0-9]+$",
         description="The authorized payment, for an option that costs something.",
     )
+    address: str | None = Field(
+        default=None,
+        max_length=300,
+        description="Where the lesson is; required when the type asks for it.",
+    )
 
 
 class BookingPaymentStart(BaseModel):
@@ -2776,7 +2784,9 @@ class BookingPaymentStart(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    option_id: str = Field(..., min_length=1, max_length=40)
+    option_id: str = Field(
+        ..., min_length=1, max_length=40, description="The price option chosen."
+    )
     starts_at: dt.datetime = Field(..., description="The open time chosen.")
 
 

@@ -230,7 +230,8 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
     assert data["type_id"] == "wcs-you-come-to-me"
     starts = dt.datetime.fromisoformat(data["starts_at"])
     assert dt.datetime.fromisoformat(data["ends_at"]) - starts == dt.timedelta(hours=1)
-    form = youcanbookme["bookings"][0]["selections"]["form"]
+    form = youcanbookme["bookings"][-1]["form"]
+    assert "location" not in youcanbookme["bookings"][-1]
     assert form == [
         {"id": "FNAME", "value": "Ann Example"},
         {"id": "EMAIL", "value": "ann@example.com"},
@@ -246,6 +247,68 @@ async def test_a_general_meeting_is_booked(client, youcanbookme, challenge) -> N
     data = response.json()["data"]
     assert data["booking_id"] == "bk_1"
     assert data["type_id"] == "general-meeting"
+
+
+async def test_an_i_come_to_you_lesson_is_booked_at_the_booker_s_address(
+    client, youcanbookme, challenge
+) -> None:
+    kind = (await client.get(ROUTE.format("wcs-i-come-to-you"))).json()["data"]
+    assert kind["type"]["asks_address"] is True
+    response = await client.post(
+        BOOK.format("wcs-i-come-to-you"),
+        json=_request(_first_open(), address="  12 Main St, Saint Paul  "),
+    )
+
+    assert response.status_code == 200, response.text
+    location = youcanbookme["bookings"][-1]["location"]
+    assert location["value"] == "12 Main St, Saint Paul"
+    assert location["id"].startswith("loc_")
+
+
+@pytest.mark.parametrize("address", [None, "   "])
+async def test_an_i_come_to_you_lesson_without_an_address_is_refused(
+    client, youcanbookme, challenge, address
+) -> None:
+    response = await client.post(
+        BOOK.format("wcs-i-come-to-you"), json=_request(_first_open(), address=address)
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "address_required"
+    assert youcanbookme["bookings"] == []
+
+
+async def test_a_type_that_does_not_ask_for_an_address_says_so(
+    client, youcanbookme
+) -> None:
+    kind = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]
+    assert kind["type"]["asks_address"] is False
+
+
+async def test_a_swingesota_lesson_books_its_appointment_type(
+    client, youcanbookme, challenge
+) -> None:
+    response = await client.post(
+        BOOK.format("wcs-swingesota-25"), json=_request(_first_open())
+    )
+
+    assert response.status_code == 200, response.text
+    chosen = [b for b in youcanbookme["bookings"] if "appointmentTypeIds" in b]
+    assert chosen and all(b["appointmentTypeIds"] for b in chosen)
+    assert len({b["appointmentTypeIds"][0] for b in chosen}) == 1
+
+
+async def test_the_new_wcs_types_are_seeded(client, youcanbookme) -> None:
+    expected = {
+        "wcs-i-come-to-you": (60, 8000),
+        "wcs-swingesota": (50, 7000),
+        "wcs-swingesota-25": (25, 3500),
+    }
+    for type_id, (minutes, regular) in expected.items():
+        kind = (await client.get(ROUTE.format(type_id))).json()["data"]["type"]
+        assert kind["duration_minutes"] == minutes, type_id
+        assert kind["refund_notice_hours"] == 24, type_id
+        assert [p["id"] for p in kind["prices"]] == ["regular", "discounted", "cash"]
+        assert kind["prices"][0]["amount"] == regular, type_id
 
 
 async def test_a_time_not_open_is_refused(client, youcanbookme, challenge) -> None:
