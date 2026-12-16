@@ -48,8 +48,10 @@ jobs:
       # its schema from migrations/ with the deploy's own runner, and
       # migration 017 creates the `vector` extension, so pgvector's image.
       # The suite also fails on any route no test calls (TEST-018), which
-      # the stage's single pytest process checks.
-      postgres-image: pgvector/pgvector:pg16
+      # the stage's single pytest process checks. Pulled through
+      # mirror.gcr.io, Google's public copy of Docker Hub, as the Dockerfile
+      # pulls its base image.
+      postgres-image: mirror.gcr.io/pgvector/pgvector:pg16
       postgres-database: kaianolevine_test
       railway-service: api-kaianolevine-com
       url: https://api.kaianolevine.com
