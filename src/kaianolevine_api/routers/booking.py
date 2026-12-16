@@ -350,10 +350,9 @@ async def book(
             kind.youcanbookme_subdomain,
             starts_at=starts_at,
             time_zone=person.time_zone,
-            form=[
-                {"id": kind.form.name, "value": payload.name.strip()},
-                {"id": kind.form.email, "value": payload.email.strip()},
-            ],
+            form=svc.form_answers(
+                kind.form, name=payload.name, email=payload.email, option=option
+            ),
             appointment_type=kind.youcanbookme_appointment_type,
             location=(
                 {"id": kind.address_location, "value": address}

@@ -12,14 +12,19 @@ import pytest
 
 from kaianolevine_api.services.booking import (
     BookingConfig,
+    BookingForm,
     BookingRules,
     BookingType,
     PriceOption,
     RefundPolicy,
     flag_name,
+    form_answers,
+    format_amount,
     load_config,
     offered,
+    rate_note,
     refund_for,
+    split_name,
 )
 from kaianolevine_api.services.youcanbookme import (
     Slot,
@@ -441,3 +446,53 @@ def test_a_cancellation_refunds_by_the_notice_given() -> None:
         cancelled_at=start - dt.timedelta(days=9),
         policy=policy,
     ) == ("none", 0)
+
+
+@pytest.mark.parametrize(
+    ("typed", "parts"),
+    [
+        ("Ann Example", ("Ann", "Example")),
+        ("  Ann   Marie  Example ", ("Ann", "Marie Example")),
+        ("Ann", ("Ann", "")),
+    ],
+)
+def test_a_name_splits_at_its_first_space(typed: str, parts: tuple[str, str]) -> None:
+    assert split_name(typed) == parts
+
+
+def test_an_amount_reads_as_dollars() -> None:
+    assert format_amount(7000) == "$70"
+    assert format_amount(7050) == "$70.50"
+    assert format_amount(123400) == "$1,234"
+    assert format_amount(500, "eur") == "5 EUR"
+
+
+def test_a_cash_rate_says_to_collect_and_a_card_rate_says_paid() -> None:
+    cash = PriceOption(id="cash", label="Pay in cash", amount=0)
+    card = PriceOption(id="regular", label="Regular", amount=7000)
+    assert rate_note(cash).startswith("PAY IN CASH: collect payment")
+    assert rate_note(card) == "Paid by card: $70 (Regular)"
+
+
+def test_the_form_answers_split_the_name_and_carry_the_rate() -> None:
+    form = BookingForm(rate="RATE")
+    option = PriceOption(id="cash", label="Pay in cash", amount=0)
+    answers = form_answers(form, name="Ann Example", email=" a@b.co ", option=option)
+    assert answers == [
+        {"id": "FNAME", "value": "Ann"},
+        {"id": "LNAME", "value": "Example"},
+        {"id": "EMAIL", "value": "a@b.co"},
+        {"id": "RATE", "value": rate_note(option)},
+    ]
+
+
+def test_the_form_answers_leave_out_what_the_page_does_not_ask() -> None:
+    no_rate = form_answers(BookingForm(), name="Ann", email="a@b.co", option=None)
+    assert no_rate == [
+        {"id": "FNAME", "value": "Ann"},
+        {"id": "EMAIL", "value": "a@b.co"},
+    ]
+    whole = form_answers(
+        BookingForm(last_name=None), name="Ann  Example", email="a@b.co", option=None
+    )
+    assert whole[0] == {"id": "FNAME", "value": "Ann Example"}

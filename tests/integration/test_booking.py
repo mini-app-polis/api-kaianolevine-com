@@ -233,8 +233,13 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
     form = youcanbookme["bookings"][-1]["form"]
     assert "location" not in youcanbookme["bookings"][-1]
     assert form == [
-        {"id": "FNAME", "value": "Ann Example"},
+        {"id": "FNAME", "value": "Ann"},
+        {"id": "LNAME", "value": "Example"},
         {"id": "EMAIL", "value": "ann@example.com"},
+        {
+            "id": "RATE",
+            "value": "PAY IN CASH: collect payment at the lesson (Pay in cash)",
+        },
     ]
 
 
@@ -674,6 +679,8 @@ async def test_a_paid_booking_is_captured_once_booked_and_recorded(
 
     assert response.status_code == 200, response.text
     assert stripe.intents[pid]["status"] == "succeeded"
+    rate = youcanbookme["bookings"][-1]["form"][-1]
+    assert rate == {"id": "RATE", "value": "Paid by card: $70 (Regular)"}
     (row,) = await _bookings(db_session)
     assert (row.price_nickname, row.amount, row.payment_intent_id, row.status) == (
         "Regular",
