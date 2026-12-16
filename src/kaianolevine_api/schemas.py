@@ -98,6 +98,9 @@ from mini_app_polis.api.contract import (  # noqa: F401 -- re-exported
     TaskRequestMintedResult,
     TaskRequestRecord,
     TaskUpdateRequest,
+    TidalPlaylistIngest,
+    TidalPlaylistsIngest,
+    TidalPlaylistsIngestResponse,
     TranscriptionRunAccepted,
     TranscriptionRunRequest,
     WcsDrillPurposeItem,
@@ -974,6 +977,21 @@ class SpotifyPlaylistItem(BaseModel):
     )
     owner_name: str | None = Field(..., description="Semantic value for owner name.")
     captured_at: dt.datetime = Field(..., description="Semantic value for captured at.")
+
+
+class TidalPlaylistItem(BaseModel):
+    """TIDAL playlist snapshot returned by the list endpoint."""
+
+    id: str = Field(..., description="TIDAL playlist id.")
+    name: str = Field(..., description="Human-readable name.")
+    url: str = Field(..., description="The playlist's page on tidal.com.")
+    public: bool = Field(..., description="Whether the playlist is public.")
+    tracks_total: int = Field(..., description="Items in the playlist.")
+    last_modified_at: dt.datetime | None = Field(
+        ..., description="TIDAL's lastModifiedAt when last stored."
+    )
+    owner_id: str = Field(..., description="TIDAL user id of the owner.")
+    captured_at: dt.datetime = Field(..., description="When this row last changed.")
 
 
 class DopplerWebhookResult(BaseModel):
