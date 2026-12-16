@@ -13,6 +13,7 @@ from starlette.responses import Response
 from ..config import get_settings
 from ..schemas import ErrorDetail, ErrorEnvelope
 from ..services.activity import record_fault_detail
+from ..services.turnstile import verify_turnstile
 
 router = APIRouter()
 
@@ -138,39 +139,6 @@ async def _read_fields(
         redirect_raw = fields.get("redirect")
 
     return fields, redirect_raw
-
-
-async def _verify_turnstile(
-    token: str, secret: str, remote_ip: str | None
-) -> tuple[bool, str | None]:
-    """Verify a Turnstile token.
-
-    Returns ``(verified, transport_error)``. ``transport_error`` is set only
-    when the check could not be performed at all -- an unreachable siteverify
-    is this service's problem, not a failed challenge, and the caller must not
-    report it to the visitor as a failed CAPTCHA.
-    """
-    settings = get_settings()
-    data = {"secret": secret, "response": token}
-    if remote_ip:
-        data["remoteip"] = remote_ip
-
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-                data=data,
-                timeout=settings.HTTP_CLIENT_TIMEOUT_SECS,
-            )
-    except httpx.HTTPError as exc:
-        return False, type(exc).__name__
-
-    try:
-        result = resp.json()
-    except ValueError:
-        return False, "malformed siteverify response"
-
-    return bool(result.get("success")), None
 
 
 async def _send_brevo_email(
@@ -301,7 +269,7 @@ async def submit_contact(request: Request) -> Response:
         return _error_response(500, "config_error", "CAPTCHA configuration missing")
 
     remote_ip = request.client.host if request.client else None
-    turnstile_ok, turnstile_error = await _verify_turnstile(
+    turnstile_ok, turnstile_error = await verify_turnstile(
         token=token,
         secret=turnstile_secret,
         remote_ip=remote_ip,

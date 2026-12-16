@@ -56,6 +56,16 @@ class BookingPerson(BaseModel):
     )
 
 
+class BookingForm(BaseModel):
+    """The booking page's question codes the site's answers go to. EMAIL is
+    YouCanBookMe's own; the name's code is the page's (FNAME by default)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(default="FNAME", min_length=1, description="The name's code.")
+    email: str = Field(default="EMAIL", min_length=1, description="The email's code.")
+
+
 class BookingType(BaseModel):
     """One kind of booking, on one YouCanBookMe page."""
 
@@ -67,6 +77,9 @@ class BookingType(BaseModel):
         ...,
         pattern=r"^[a-z0-9][a-z0-9-]*$",
         description="The booking page, as in <subdomain>.youcanbook.me.",
+    )
+    form: BookingForm = Field(
+        default_factory=BookingForm, description="The page's question codes."
     )
 
 

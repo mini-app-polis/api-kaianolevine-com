@@ -4,10 +4,19 @@ catalog as have, think (a near match the owner settles) or dont."""
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+from identity.apikey import API_KEY_ISSUER
+from identity.types import VerifiedSubject
 from sqlalchemy import select
 
+from kaianolevine_api import auth as auth_mod
+from kaianolevine_api import identity_registry
 from kaianolevine_api.models import DiscoverySighting, DiscoverySong
+from kaianolevine_api.routers import discovery as discovery_router
+from kaianolevine_api.services.spotify_catalog import SpotifyCatalog
 
 SIGHTINGS = "/v1/discovery/sightings"
 SONGS = "/v1/discovery/songs"
@@ -180,3 +189,167 @@ async def test_a_sighting_outside_the_contract_is_refused(client) -> None:
     assert (await client.post(SIGHTINGS, json=unknown)).status_code == 422
     empty = {"title": "", "artist": "B", "source": "shazam"}
     assert (await client.post(SIGHTINGS, json=empty)).status_code == 422
+
+
+LISTS = "/v1/discovery/lists"
+
+
+async def test_the_three_lists(client) -> None:
+    await _play(client, "Adorn", "Miguel")
+    await _sight(client, "Adorn", "Miguel", sighted_at="2026-12-01T20:00:00Z")
+    await _sight(client, "Adorn (Remix)", "Miguel", sighted_at="2026-12-02T20:00:00Z")
+    await _sight(client, "Old Song", "Someone", sighted_at="2026-12-03T20:00:00Z")
+    await _sight(client, "New Song", "Someone", sighted_at="2026-12-04T20:00:00Z")
+    await _sight(
+        client, "New Song", "Someone", source="text", sighted_at="2026-12-04T21:00:00Z"
+    )
+    skipped = await _sight(client, "Skipped", "Someone")
+    await client.post(f"{SONGS}/{skipped['id']}/skip", json={})
+
+    to_buy = await client.get(f"{LISTS}/to-buy")
+    assert to_buy.status_code == 200, to_buy.text
+    items = to_buy.json()["data"]
+    assert [i["song"]["title"] for i in items] == ["New Song", "Old Song"]
+    assert [i["rank"] for i in items] == [1, 2]
+    assert items[0]["sources"] == [
+        {"source": "shazam", "count": 1},
+        {"source": "text", "count": 1},
+    ]
+    assert items[0]["reasons"][0].startswith("most recently heard")
+    assert to_buy.json()["meta"]["total"] == 2
+
+    think = (await client.get(f"{LISTS}/think")).json()["data"]
+    assert [i["song"]["title"] for i in think] == ["Adorn (Remix)"]
+    rediscovered = (await client.get(f"{LISTS}/rediscovered")).json()["data"]
+    assert [i["song"]["title"] for i in rediscovered] == ["Adorn"]
+
+
+async def test_a_list_page_and_a_song_reaching_the_catalog(client) -> None:
+    for i in range(3):
+        await _sight(
+            client, f"Song {i}", "Artist", sighted_at=f"2026-12-0{i + 1}T20:00:00Z"
+        )
+    page = await client.get(f"{LISTS}/to-buy", params={"limit": 1, "offset": 1})
+    data = page.json()
+    assert [i["song"]["title"] for i in data["data"]] == ["Song 1"]
+    assert data["data"][0]["rank"] == 2 and data["meta"]["total"] == 3
+
+    # Reading the list resolves the songs again: one now in the catalog
+    # leaves it, with no new sighting.
+    await _play(client, "Song 2", "Artist")
+    titles = [
+        i["song"]["title"] for i in (await client.get(f"{LISTS}/to-buy")).json()["data"]
+    ]
+    assert titles == ["Song 1", "Song 0"]
+
+
+async def test_an_unknown_list_is_refused(client) -> None:
+    assert (await client.get(f"{LISTS}/wishlist")).status_code == 422
+
+
+TEXT = "/v1/discovery/sightings/text"
+TRACK = "4uLU6hMCjMI75M1A2tKUQC"
+PLAYLIST = "37i9dQZF1DXcBWIGoYBM5M"
+
+
+@pytest.fixture
+def spotify(monkeypatch):
+    """Spotify answering with one track and a two-song playlist."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "accounts.spotify.com":
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 3600})
+        if request.url.path.endswith(f"/tracks/{TRACK}"):
+            return httpx.Response(
+                200, json={"name": "Adorn", "artists": [{"name": "Miguel"}]}
+            )
+        if f"/playlists/{PLAYLIST}/" in request.url.path:
+            items = [
+                {"track": {"name": "Temple", "artists": [{"name": "Thomas Gold"}]}},
+                {"track": {"name": "Ghosts", "artists": [{"name": "Banners"}]}},
+            ]
+            return httpx.Response(200, json={"items": items, "next": None})
+        return httpx.Response(404, json={})
+
+    catalog = SpotifyCatalog("id", "secret", transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(discovery_router, "get_spotify_catalog", lambda: catalog)
+
+
+async def test_text_gives_a_sighting_per_song(client, spotify, db_session) -> None:
+    text = "\n".join(
+        [
+            "Golden Hour - JVKE",
+            "I used Shazam to discover Golden Hour by JVKE. https://www.shazam.com/track/1",
+            f"https://open.spotify.com/track/{TRACK}?si=x",
+            f"https://open.spotify.com/playlist/{PLAYLIST}",
+            "",
+            "a line with nothing in it",
+            "https://open.spotify.com/track/0000000000000000000000",
+        ]
+    )
+    response = await client.post(
+        TEXT, json={"text": text, "context": {"event": "TC Rebels"}}
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert [s["title"] for s in data["recorded"]] == [
+        "Golden Hour",
+        "Golden Hour",
+        "Adorn",
+        "Temple",
+        "Ghosts",
+    ]
+    assert data["recorded"][1]["sighting_count"] == 2
+    assert [u["line"] for u in data["unread"]] == [
+        "a line with nothing in it",
+        "https://open.spotify.com/track/0000000000000000000000",
+    ]
+    assert data["unread"][1]["reason"].startswith("Spotify:")
+
+    sources = (
+        (
+            await db_session.execute(
+                select(DiscoverySighting.source).order_by(DiscoverySighting.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert sorted(sources) == ["shazam", "spotify", "spotify", "spotify", "text"]
+
+
+async def test_text_with_no_song_records_nothing(client, spotify) -> None:
+    response = await client.post(TEXT, json={"text": "nothing here"})
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["recorded"] == [] and len(data["unread"]) == 1
+    assert (await client.post(TEXT, json={"text": ""})).status_code == 422
+
+
+async def test_the_song_logger_records_sightings_and_nothing_else(
+    client, db_session, monkeypatch
+) -> None:
+    logger = identity_registry.declared("song-logger")
+    assert logger is not None and logger.roles == ("sightings-logger",)
+    assert logger.key_env_var == "SONG_LOGGER_API_KEY"
+
+    await identity_registry.reconcile(db_session)
+    await db_session.commit()
+    monkeypatch.setattr(
+        auth_mod,
+        "verify_bearer",
+        AsyncMock(
+            return_value=VerifiedSubject(
+                issuer=API_KEY_ISSUER, subject="song-logger", kind="machine"
+            )
+        ),
+    )
+
+    song = await _sight(client, "Golden Hour", "JVKE")
+    assert song["state"] == "dont"
+    assert (await client.get(f"{LISTS}/to-buy")).status_code == 403
+    assert (await client.post(f"{SONGS}/{song['id']}/skip", json={})).status_code == 403
+    assert (
+        await client.post("/v1/notify", json={"content": "hello"})
+    ).status_code == 403

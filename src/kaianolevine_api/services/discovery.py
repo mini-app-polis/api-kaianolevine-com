@@ -27,10 +27,11 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import DiscoverySighting, DiscoverySong, LibraryFile, TrackCatalog
@@ -338,3 +339,94 @@ def song_out(song: DiscoverySong) -> DiscoverySongOut:
         first_sighted_at=song.first_sighted_at,
         last_sighted_at=song.last_sighted_at,
     )
+
+
+# --- The lists (VN-3-04) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Criterion:
+    """One way the to-buy list is ordered. Criteria are applied in turn, the
+    first deciding most; each explains its part of a song's rank. A new
+    criterion is a new entry in ``TO_BUY_CRITERIA``, and nothing else."""
+
+    name: str
+    #: Sorts ascending: a smaller key ranks higher.
+    key: Callable[[DiscoverySong], Any]
+    explain: Callable[[DiscoverySong], str]
+
+
+def _most_recent(song: DiscoverySong) -> Any:
+    return -song.last_sighted_at.timestamp()
+
+
+def _explain_recent(song: DiscoverySong) -> str:
+    return f"most recently heard: last heard {song.last_sighted_at:%Y-%m-%d %H:%M} UTC"
+
+
+#: How the to-buy list is ordered, the first criterion deciding most. Only
+#: the owner's stated criterion so far: the most recently heard first.
+TO_BUY_CRITERIA: tuple[Criterion, ...] = (
+    Criterion("most_recent", _most_recent, _explain_recent),
+)
+
+LISTS = ("to-buy", "think", "rediscovered")
+
+
+def ranked(
+    songs: list[DiscoverySong], criteria: tuple[Criterion, ...] = TO_BUY_CRITERIA
+) -> list[tuple[DiscoverySong, list[str]]]:
+    """``songs`` in rank order under ``criteria``, each with its reasons. The
+    song's id breaks a tie, so the order is stable."""
+    ordered = sorted(songs, key=lambda s: (*(c.key(s) for c in criteria), str(s.id)))
+    return [(s, [c.explain(s) for c in criteria]) for s in ordered]
+
+
+async def list_songs(
+    session: AsyncSession, which: str
+) -> list[tuple[DiscoverySong, list[str]]]:
+    """One discovery list, in order, each song with its reasons:
+
+    to-buy        not had and not skipped, by ``TO_BUY_CRITERIA``
+    think         a near match to settle, most recently heard first
+    rediscovered  had, most recently heard first
+    """
+    stmt = select(DiscoverySong)
+    if which == "to-buy":
+        stmt = stmt.where(
+            DiscoverySong.state == "dont", DiscoverySong.skipped_at.is_(None)
+        )
+    elif which == "think":
+        stmt = stmt.where(DiscoverySong.state == "think")
+    elif which == "rediscovered":
+        stmt = stmt.where(DiscoverySong.state == "have")
+    else:
+        raise ValueError(f"no discovery list {which!r}")
+    songs = list((await session.execute(stmt)).scalars())
+    if which == "to-buy":
+        return ranked(songs)
+    ordered = sorted(songs, key=lambda s: (_most_recent(s), str(s.id)))
+    return [(s, [_explain_recent(s)]) for s in ordered]
+
+
+async def source_counts(
+    session: AsyncSession, song_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[str, int]]]:
+    """Each song's sightings by source, most first."""
+    if not song_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            DiscoverySighting.song_id,
+            DiscoverySighting.source,
+            func.count(DiscoverySighting.id),
+        )
+        .where(DiscoverySighting.song_id.in_(song_ids))
+        .group_by(DiscoverySighting.song_id, DiscoverySighting.source)
+    )
+    out: dict[uuid.UUID, list[tuple[str, int]]] = {}
+    for song_id, source, count in rows:
+        out.setdefault(song_id, []).append((source, int(count)))
+    for counts in out.values():
+        counts.sort(key=lambda sc: (-sc[1], sc[0]))
+    return out

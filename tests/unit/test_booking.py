@@ -20,6 +20,7 @@ from kaianolevine_api.services.booking import (
 )
 from kaianolevine_api.services.youcanbookme import (
     Slot,
+    SlotTaken,
     YouCanBookMe,
     YouCanBookMeError,
     parse_slots,
@@ -183,3 +184,72 @@ def test_a_type_must_name_a_known_person_and_zone() -> None:
                 "types": {},
             }
         )
+
+
+def _booking_transport(confirm_status: int = 200, booking_id: str | None = "bk_1"):
+    seen: list[tuple[str, str, dict]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        seen.append((request.method, request.url.path, body))
+        if request.method == "POST":
+            return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        if request.url.path.endswith("/confirm"):
+            return httpx.Response(confirm_status, json={})
+        if request.method == "PATCH":
+            return httpx.Response(200, json={})
+        intent = {**_fixture("ycbm-intent-get.json"), "bookingId": booking_id}
+        return httpx.Response(200, json=intent)
+
+    return httpx.MockTransport(answer), seen
+
+
+async def test_a_booking_walks_the_intent_to_its_booking_id() -> None:
+    transport, seen = _booking_transport()
+    client = YouCanBookMe(transport=transport)
+    starts = dt.datetime(2026, 12, 18, 18, 0, tzinfo=dt.UTC)
+    form = [{"id": "FNAME", "value": "Ann"}, {"id": "EMAIL", "value": "a@b.co"}]
+
+    booking = await client.book(
+        "kaiano-wcs-youcometome",
+        starts_at=starts,
+        time_zone="America/Chicago",
+        form=form,
+    )
+
+    assert booking == "bk_1"
+    intent = _fixture("ycbm-intent.json")["id"]
+    assert [(m, p) for m, p, _ in seen] == [
+        ("POST", "/v1/intents"),
+        ("PATCH", f"/v1/intents/{intent}/selections"),
+        ("PATCH", f"/v1/intents/{intent}/confirm"),
+        ("GET", f"/v1/intents/{intent}"),
+    ]
+    assert seen[0][2]["subdomain"] == "kaiano-wcs-youcometome"
+    selections = seen[1][2]["selections"]
+    assert selections["startsAt"] == str(int(starts.timestamp() * 1000))
+    assert selections["form"] == form
+
+
+async def test_a_refused_confirm_is_a_taken_slot() -> None:
+    transport, _ = _booking_transport(confirm_status=409)
+    with pytest.raises(SlotTaken):
+        await YouCanBookMe(transport=transport).book(
+            "x", starts_at=dt.datetime.now(dt.UTC), time_zone="UTC", form=[]
+        )
+
+
+@pytest.mark.parametrize(("confirm_status", "booking_id"), [(500, "bk_1"), (200, None)])
+async def test_a_booking_that_does_not_finish_is_an_error(
+    confirm_status: int, booking_id: str | None
+) -> None:
+    transport, _ = _booking_transport(confirm_status, booking_id)
+    with pytest.raises(YouCanBookMeError) as raised:
+        await YouCanBookMe(transport=transport).book(
+            "x", starts_at=dt.datetime.now(dt.UTC), time_zone="UTC", form=[]
+        )
+    assert not isinstance(raised.value, SlotTaken)
+
+
+def test_a_type_answers_the_page_s_question_codes() -> None:
+    assert _type().form.name == "FNAME" and _type().form.email == "EMAIL"
