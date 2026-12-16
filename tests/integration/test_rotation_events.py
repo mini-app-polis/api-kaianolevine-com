@@ -98,6 +98,30 @@ async def test_an_unchecked_rotation_is_recorded_without_a_reason(client) -> Non
     assert [e["verification"] for e in (await _list(client))["data"]] == ["unchecked"]
 
 
+async def test_a_first_value_is_recorded_as_issued(client) -> None:
+    event = await _record(
+        client,
+        name="SWINGSTATION_API_KEY",
+        kind="manual",
+        mode="issued",
+        verification="unchecked",
+    )
+    assert event["mode"] == "issued"
+    assert event["retired"] is None
+
+
+async def test_the_table_refuses_any_other_mode(db_session: AsyncSession) -> None:
+    insert = text(
+        "INSERT INTO rotation_events "
+        "(name, config, kind, mode, actor, minted, verification) "
+        "VALUES (:name, 'prd', 'manual', :mode, 'rotator-cog', now(), 'unchecked')"
+    )
+    await db_session.execute(insert, {"name": "ACOUSTID_API_KEY", "mode": "issued"})
+    with pytest.raises(IntegrityError):
+        await db_session.execute(insert, {"name": "BREVO_API_KEY", "mode": "urgent"})
+    await db_session.rollback()
+
+
 async def test_a_secret_minted_through_a_provider_api_is_recorded(client) -> None:
     event = await _record(
         client,
