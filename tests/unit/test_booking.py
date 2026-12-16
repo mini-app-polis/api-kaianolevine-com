@@ -166,6 +166,17 @@ def test_the_booking_types_in_this_deploy_are_valid() -> None:
     assert config.people[kind.person].time_zone == "America/Chicago"
 
 
+def test_the_general_meeting_type_is_its_own_page() -> None:
+    config = load_config()
+    kind = config.types["general-meeting"]
+    assert kind.title == "General meeting"
+    assert kind.youcanbookme_subdomain == "kaiano-general-meeting"
+    assert config.people[kind.person].display_name == "Kaiano Levine"
+    assert flag_name("general-meeting", "duration_minutes") == (
+        "flags.booking.general-meeting.duration_minutes"
+    )
+
+
 def test_each_rule_has_its_own_flag() -> None:
     assert flag_name("wcs-you-come-to-me", "buffer_minutes") == (
         "flags.booking.wcs-you-come-to-me.buffer_minutes"

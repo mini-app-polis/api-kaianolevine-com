@@ -76,6 +76,15 @@ async def test_a_type_is_shown_with_its_open_times(client, youcanbookme) -> None
     assert response.json()["meta"]["count"] == len(slots)
 
 
+async def test_a_general_meeting_shows_its_open_times(client, youcanbookme) -> None:
+    response = await client.get(ROUTE.format("general-meeting"))
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["type"]["duration_minutes"] == 60
+    assert len(data["slots"]) == 194
+
+
 async def _set(client, rule: str, value: str, enabled: bool = True) -> None:
     response = await client.patch(
         f"/v1/flags/flags.booking.wcs-you-come-to-me.{rule}",
@@ -221,6 +230,17 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
         {"id": "FNAME", "value": "Ann Example"},
         {"id": "EMAIL", "value": "ann@example.com"},
     ]
+
+
+async def test_a_general_meeting_is_booked(client, youcanbookme, challenge) -> None:
+    response = await client.post(
+        BOOK.format("general-meeting"), json=_request(_first_open())
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["booking_id"] == "bk_1"
+    assert data["type_id"] == "general-meeting"
 
 
 async def test_a_time_not_open_is_refused(client, youcanbookme, challenge) -> None:

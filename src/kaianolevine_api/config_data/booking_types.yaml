@@ -22,3 +22,8 @@ types:
     person: kaiano
     title: "WCS lesson: you come to me"
     youcanbookme_subdomain: kaiano-wcs-youcometome
+
+  general-meeting:
+    person: kaiano
+    title: General meeting
+    youcanbookme_subdomain: kaiano-general-meeting
