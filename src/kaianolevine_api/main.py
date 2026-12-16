@@ -26,10 +26,12 @@ from . import idle
 from .config import get_settings
 from .retrieval.wcs import auto_refresh
 from .routers import (
+    booking,
     catalog,
     contact,
     deejay_runs,
     discord_interactions,
+    discovery,
     evaluations,
     flags,
     github_status,
@@ -379,6 +381,8 @@ def _build_app() -> FastAPI:
     app.include_router(spotify_reauth.router, prefix="/v1", tags=["spotify"])
     app.include_router(tidal.router, prefix="/v1", tags=["tidal"])
     app.include_router(swingstation.router, prefix="/v1", tags=["swingstation"])
+    app.include_router(discovery.router, prefix="/v1", tags=["discovery"])
+    app.include_router(booking.router, prefix="/v1", tags=["booking"])
     app.include_router(tidal_auth.router, prefix="/v1", tags=["tidal"])
     app.include_router(ingest.router, prefix="/v1", tags=["ingest"])
     app.include_router(live_plays.router, prefix="/v1", tags=["live-plays"])

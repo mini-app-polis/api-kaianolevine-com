@@ -1,0 +1,182 @@
+"""Music discovery: sightings recorded on songs, each resolved against the
+catalog as have, think (a near match the owner settles) or dont."""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import select
+
+from kaianolevine_api.models import DiscoverySighting, DiscoverySong
+
+SIGHTINGS = "/v1/discovery/sightings"
+SONGS = "/v1/discovery/songs"
+
+
+async def _sight(client, title: str, artist: str, **kw) -> dict:
+    body = {"title": title, "artist": artist, "source": "shazam", **kw}
+    response = await client.post(SIGHTINGS, json=body)
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+async def _play(client, title: str, artist: str) -> None:
+    response = await client.post(
+        "/v1/ingest",
+        json={
+            "set_date": "2026-03-08",
+            "venue": "MADjam",
+            "source_file": f"2026-03-08 MADjam {title}.csv",
+            "tracks": [{"play_order": 1, "title": title, "artist": artist}],
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_an_unknown_song_is_dont_and_a_second_sighting_adds_to_it(
+    client, db_session
+) -> None:
+    first = await _sight(
+        client,
+        "Golden Hour",
+        "JVKE",
+        sighted_at="2026-12-01T20:00:00Z",
+        context={"event": "TC Rebels", "whose_set": "DJ Marvel"},
+    )
+    assert first["state"] == "dont"
+    assert first["sighting_count"] == 1
+    assert first["candidate"] is None and first["skipped"] is False
+
+    second = await _sight(
+        client, "golden hour", "JVKE", source="text", sighted_at="2026-12-05T20:00:00Z"
+    )
+    assert second["id"] == first["id"]
+    assert second["sighting_count"] == 2
+    assert second["first_sighted_at"].startswith("2026-12-01")
+    assert second["last_sighted_at"].startswith("2026-12-05")
+
+    rows = (
+        (
+            await db_session.execute(
+                select(DiscoverySighting).order_by(DiscoverySighting.sighted_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [r.source for r in rows] == ["shazam", "text"]
+    assert rows[0].context == {"event": "TC Rebels", "whose_set": "DJ Marvel"}
+
+
+async def test_a_song_the_catalog_holds_is_have(client) -> None:
+    await _play(client, "Adorn", "Miguel")
+    song = await _sight(client, "Adorn", "Miguel")
+    assert song["state"] == "have"
+    assert song["catalog_id"] is not None
+
+
+async def test_another_version_by_the_same_artist_is_think(client) -> None:
+    await _play(client, "Adorn", "Miguel")
+    song = await _sight(client, "Adorn (Remix)", "Miguel")
+    assert song["state"] == "think"
+    assert song["candidate"]["kind"] == "version"
+    assert song["candidate"]["title"] == "Adorn"
+    assert song["candidate"]["catalog_id"] is not None
+
+
+async def test_the_same_title_under_another_artist_is_think(client) -> None:
+    await _play(client, "Temple", "Thomas Gold")
+    song = await _sight(client, "Temple", "Someone Else")
+    assert song["state"] == "think"
+    assert song["candidate"]["kind"] == "artist_credit"
+    assert song["candidate"]["artist"] == "Thomas Gold"
+
+
+async def test_an_unidentified_library_file_is_think(client) -> None:
+    response = await client.post(
+        "/v1/catalog/library/files",
+        json={
+            "drive_file_id": "ghosts",
+            "library_root_id": "root-1",
+            "path": "Pop/ghosts.mp3",
+            "identification_status": "unidentified",
+            "tags": {"title": "Ghosts", "artist": "Banners"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    song = await _sight(client, "Ghosts", "BANNERS")
+    assert song["state"] == "think"
+    assert song["candidate"]["kind"] == "unidentified_file"
+    assert song["candidate"]["library_file_id"] is not None
+
+
+async def test_the_owner_answers_a_near_match_once(client) -> None:
+    await _play(client, "Adorn", "Miguel")
+    song = await _sight(client, "Adorn (Remix)", "Miguel")
+
+    response = await client.post(
+        f"{SONGS}/{song['id']}/confirm", json={"has_it": False}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["state"] == "dont"
+
+    again = await _sight(client, "Adorn (Remix)", "Miguel")
+    assert (again["state"], again["confirmed"]) == ("dont", False)
+
+    response = await client.post(f"{SONGS}/{song['id']}/confirm", json={"has_it": True})
+    assert response.json()["data"]["state"] == "have"
+
+
+async def test_there_is_no_near_match_to_answer_on_a_plain_dont(client) -> None:
+    song = await _sight(client, "Golden Hour", "JVKE")
+    response = await client.post(f"{SONGS}/{song['id']}/confirm", json={"has_it": True})
+    assert response.status_code == 409
+    missing = await client.post(
+        f"{SONGS}/{uuid.uuid4()}/confirm", json={"has_it": True}
+    )
+    assert missing.status_code == 404
+
+
+async def test_a_skipped_song_stays_skipped_and_still_records_sightings(client) -> None:
+    song = await _sight(client, "Golden Hour", "JVKE")
+    response = await client.post(
+        f"{SONGS}/{song['id']}/skip", json={"note": "only the clean edit"}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["skipped"] is True
+
+    again = await _sight(client, "Golden Hour", "JVKE")
+    assert again["skipped"] is True
+    assert again["skip_note"] == "only the clean edit"
+    assert again["sighting_count"] == 2
+
+    plain = await client.post(f"{SONGS}/{uuid.uuid4()}/skip")
+    assert plain.status_code == 404
+
+
+async def test_a_dont_song_becomes_have_once_the_catalog_holds_it(
+    client, db_session
+) -> None:
+    song = await _sight(client, "Golden Hour", "JVKE")
+    assert song["state"] == "dont"
+    await _play(client, "Golden Hour", "JVKE")
+
+    # Any later sighting resolves every song not had again.
+    await _sight(client, "Something Else", "Someone")
+
+    row = (
+        await db_session.execute(
+            select(DiscoverySong).where(DiscoverySong.id == uuid.UUID(song["id"]))
+        )
+    ).scalar_one()
+    assert row.state == "have"
+    assert row.catalog_id is not None
+
+
+async def test_a_sighting_outside_the_contract_is_refused(client) -> None:
+    bad_source = {"title": "A", "artist": "B", "source": "my phone"}
+    assert (await client.post(SIGHTINGS, json=bad_source)).status_code == 422
+    unknown = {"title": "A", "artist": "B", "source": "shazam", "rating": 5}
+    assert (await client.post(SIGHTINGS, json=unknown)).status_code == 422
+    empty = {"title": "", "artist": "B", "source": "shazam"}
+    assert (await client.post(SIGHTINGS, json=empty)).status_code == 422

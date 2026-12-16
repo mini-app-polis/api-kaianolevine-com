@@ -1,0 +1,24 @@
+# Booking types (VN-7): what a visitor can book on the owner's sites, and the
+# rules the API applies on top of YouCanBookMe's open times
+# (services/booking.py). Configuration, never code: a new type, a longer
+# buffer or another person is a change here.
+#
+# people: someone people book. display_name is all a booking flow shows of
+# them; time_zone is the day a commitment's gap is judged in.
+#
+# types: one YouCanBookMe booking page each (its subdomain, as in
+# <subdomain>.youcanbook.me). How long a booking lasts and the buffer kept
+# around other commitments are the owner's to change at any time, so they
+# are feature flags, not here: flags.booking.<type>.duration_minutes and
+# flags.booking.<type>.buffer_minutes (migration 127).
+
+people:
+  kaiano:
+    display_name: Kaiano Levine
+    time_zone: America/Chicago
+
+types:
+  wcs-you-come-to-me:
+    person: kaiano
+    title: "WCS lesson: you come to me"
+    youcanbookme_subdomain: kaiano-wcs-youcometome

@@ -1,0 +1,115 @@
+"""A client for YouCanBookMe's booking intents, the engine under the owner's
+booking pages.
+
+A booking on YouCanBookMe goes through an *intent*, a draft of one booking
+on one booking page (its subdomain). Asking for availability and making a
+booking are the same intent at different stages:
+
+    POST  /v1/intents                     a new intent for a page
+    PATCH /v1/intents/{id}/selections     choose a time, time zone, form...
+    GET   /v1/intents/{id}/availabilitykey  a key for the page's open times
+    GET   /v1/availabilities/{key}        the open times: start (ms) and free units
+    PATCH /v1/intents/{id}/confirm        make the booking
+
+These endpoints are public: YouCanBookMe's own booking pages call them from
+the browser. An intent that is never confirmed books nothing. The account
+side of the API (profiles, managing bookings) takes Basic auth with the
+account id and YOUCANBOOKME_API_KEY; nothing here needs it.
+
+The response shapes were read from the live API against the owner's
+"you come to me" page (tests/fixtures/youcanbookme).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+BASE_URL = "https://api.youcanbook.me/v1"
+TIMEOUT = httpx.Timeout(15.0)
+
+
+class YouCanBookMeError(Exception):
+    """YouCanBookMe did not answer as expected."""
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One open start time on a booking page."""
+
+    starts_at: dt.datetime
+    free_units: int
+
+
+class YouCanBookMe:
+    """The booking-intent endpoints. Pass ``transport`` to test without the
+    network."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str = BASE_URL,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._transport = transport
+
+    async def _request(
+        self, client: httpx.AsyncClient, method: str, path: str, **kw: Any
+    ) -> dict[str, Any]:
+        try:
+            response = await client.request(method, f"{self._base_url}{path}", **kw)
+        except httpx.HTTPError as exc:
+            raise YouCanBookMeError(f"{method} {path}: {type(exc).__name__}") from exc
+        if response.status_code >= 400:
+            raise YouCanBookMeError(f"{method} {path}: HTTP {response.status_code}")
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise YouCanBookMeError(f"{method} {path}: not JSON") from exc
+        if not isinstance(body, dict):
+            raise YouCanBookMeError(f"{method} {path}: not an object")
+        return body
+
+    async def open_times(self, subdomain: str) -> list[Slot]:
+        """The open start times of the booking page ``subdomain``, soonest
+        first, as YouCanBookMe offers them (typically the coming weeks)."""
+        async with httpx.AsyncClient(
+            timeout=TIMEOUT, transport=self._transport
+        ) as client:
+            intent = await self._request(
+                client, "POST", "/intents", json={"subdomain": subdomain}
+            )
+            intent_id = intent.get("id")
+            if not isinstance(intent_id, str) or not intent_id:
+                raise YouCanBookMeError("POST /intents: no intent id")
+            key_body = await self._request(
+                client, "GET", f"/intents/{intent_id}/availabilitykey"
+            )
+            key = key_body.get("key")
+            if not isinstance(key, str) or not key:
+                raise YouCanBookMeError("availabilitykey: no key")
+            body = await self._request(client, "GET", f"/availabilities/{key}")
+        return parse_slots(body)
+
+
+def parse_slots(body: dict[str, Any]) -> list[Slot]:
+    """The open times in an availabilities answer, soonest first. A slot
+    with no free unit, or one that cannot be read, is left out."""
+    slots = []
+    for raw in body.get("slots") or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            millis = int(raw["startsAt"])
+            free = int(raw.get("freeUnits", 1))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if free < 1:
+            continue
+        starts = dt.datetime.fromtimestamp(millis / 1000, tz=dt.UTC)
+        slots.append(Slot(starts_at=starts, free_units=free))
+    return sorted(slots, key=lambda s: s.starts_at)
