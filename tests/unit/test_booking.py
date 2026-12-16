@@ -1,4 +1,4 @@
-"""Booking (VN-7): YouCanBookMe's open times read, and the buffer rule."""
+"""Booking: YouCanBookMe's open times read, and the buffer rule."""
 
 from __future__ import annotations
 

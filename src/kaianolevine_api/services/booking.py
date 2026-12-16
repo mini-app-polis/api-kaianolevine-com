@@ -1,4 +1,4 @@
-"""Booking types, and the open times the sites show for each (VN-7).
+"""Booking types, and the open times the sites show for each.
 
 A booking type is configuration (``config_data/booking_types.yaml``), never
 code: whose it is and which YouCanBookMe page books it. How long a booking

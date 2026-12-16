@@ -1,12 +1,11 @@
--- Migration 129: what was booked, and the refund policy's flags (VN-7)
+-- Migration 129: what was booked, and the refund policy's flags
 --
 -- One row per booking made through POST /v1/booking/types/{id}/bookings,
 -- written once YouCanBookMe has confirmed it. owner_id is the booking
--- type's person (booking_types.yaml), whose booking it is. Payment
--- (VN-7-06-06) fills the price, amount and PaymentIntent; a refund on
--- cancellation (VN-7-06-07) fills the refund amount and the rule that
--- decided it. Until then those stay empty. Amounts are in the currency's
--- smallest unit, as Stripe gives them.
+-- type's person (booking_types.yaml), whose booking it is. Payment fills
+-- the price, amount and PaymentIntent; a refund on cancellation fills the
+-- refund amount and the rule that decided it. Until then those stay
+-- empty. Amounts are in the currency's smallest unit, as Stripe gives them.
 --
 -- status is 'booked' for now; the payment and refund work adds its states.
 --

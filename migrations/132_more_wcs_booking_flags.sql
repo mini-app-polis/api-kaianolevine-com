@@ -1,4 +1,4 @@
--- Migration 132: booking rules for the I come to you and SWINGesota types (VN-7)
+-- Migration 132: booking rules for the I come to you and SWINGesota types
 --
 -- The flags the other WCS types have (migrations 127, 129 and 130): how
 -- long a booking lasts, no buffer, a full refund with a day's notice, and

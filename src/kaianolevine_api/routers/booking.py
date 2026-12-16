@@ -1,4 +1,4 @@
-"""Booking on the owner's sites, through YouCanBookMe underneath (VN-7).
+"""Booking on the owner's sites, through YouCanBookMe underneath.
 
 GET  /v1/booking/types/{type_id}/availability   the type and its open times (public)
 POST /v1/booking/types/{type_id}/payments       open a card payment for an option (public)

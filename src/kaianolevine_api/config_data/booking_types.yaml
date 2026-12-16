@@ -1,4 +1,4 @@
-# Booking types (VN-7): what a visitor can book on the owner's sites, and the
+# Booking types: what a visitor can book on the owner's sites, and the
 # rules the API applies on top of YouCanBookMe's open times
 # (services/booking.py). Configuration, never code: a new type, a longer
 # buffer or another person is a change here.
