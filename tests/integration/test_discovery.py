@@ -180,3 +180,59 @@ async def test_a_sighting_outside_the_contract_is_refused(client) -> None:
     assert (await client.post(SIGHTINGS, json=unknown)).status_code == 422
     empty = {"title": "", "artist": "B", "source": "shazam"}
     assert (await client.post(SIGHTINGS, json=empty)).status_code == 422
+
+
+LISTS = "/v1/discovery/lists"
+
+
+async def test_the_three_lists(client) -> None:
+    await _play(client, "Adorn", "Miguel")
+    await _sight(client, "Adorn", "Miguel", sighted_at="2026-12-01T20:00:00Z")
+    await _sight(client, "Adorn (Remix)", "Miguel", sighted_at="2026-12-02T20:00:00Z")
+    await _sight(client, "Old Song", "Someone", sighted_at="2026-12-03T20:00:00Z")
+    await _sight(client, "New Song", "Someone", sighted_at="2026-12-04T20:00:00Z")
+    await _sight(
+        client, "New Song", "Someone", source="text", sighted_at="2026-12-04T21:00:00Z"
+    )
+    skipped = await _sight(client, "Skipped", "Someone")
+    await client.post(f"{SONGS}/{skipped['id']}/skip", json={})
+
+    to_buy = await client.get(f"{LISTS}/to-buy")
+    assert to_buy.status_code == 200, to_buy.text
+    items = to_buy.json()["data"]
+    assert [i["song"]["title"] for i in items] == ["New Song", "Old Song"]
+    assert [i["rank"] for i in items] == [1, 2]
+    assert items[0]["sources"] == [
+        {"source": "shazam", "count": 1},
+        {"source": "text", "count": 1},
+    ]
+    assert items[0]["reasons"][0].startswith("most recently heard")
+    assert to_buy.json()["meta"]["total"] == 2
+
+    think = (await client.get(f"{LISTS}/think")).json()["data"]
+    assert [i["song"]["title"] for i in think] == ["Adorn (Remix)"]
+    rediscovered = (await client.get(f"{LISTS}/rediscovered")).json()["data"]
+    assert [i["song"]["title"] for i in rediscovered] == ["Adorn"]
+
+
+async def test_a_list_page_and_a_song_reaching_the_catalog(client) -> None:
+    for i in range(3):
+        await _sight(
+            client, f"Song {i}", "Artist", sighted_at=f"2026-12-0{i + 1}T20:00:00Z"
+        )
+    page = await client.get(f"{LISTS}/to-buy", params={"limit": 1, "offset": 1})
+    data = page.json()
+    assert [i["song"]["title"] for i in data["data"]] == ["Song 1"]
+    assert data["data"][0]["rank"] == 2 and data["meta"]["total"] == 3
+
+    # Reading the list resolves the songs again: one now in the catalog
+    # leaves it, with no new sighting.
+    await _play(client, "Song 2", "Artist")
+    titles = [
+        i["song"]["title"] for i in (await client.get(f"{LISTS}/to-buy")).json()["data"]
+    ]
+    assert titles == ["Song 1", "Song 0"]
+
+
+async def test_an_unknown_list_is_refused(client) -> None:
+    assert (await client.get(f"{LISTS}/wishlist")).status_code == 422

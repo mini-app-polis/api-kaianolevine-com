@@ -8,9 +8,12 @@ import uuid
 from kaianolevine_api.models import DiscoverySong
 from kaianolevine_api.schemas import DiscoveryCandidate
 from kaianolevine_api.services.discovery import (
+    TO_BUY_CRITERIA,
+    Criterion,
     Resolution,
     answer,
     base_title,
+    ranked,
     settle,
     skip,
     song_keys,
@@ -102,3 +105,24 @@ def test_a_skip_keeps_its_first_time_and_takes_a_new_note() -> None:
     assert song.skip_note == "changed my mind"
     out = song_out(song)
     assert out.skipped and out.skip_note == "changed my mind"
+
+
+def test_the_to_buy_list_ranks_the_most_recently_heard_first() -> None:
+    old = _song(last_sighted_at=NOW - dt.timedelta(days=3))
+    new = _song(title="Golden Hour", last_sighted_at=NOW)
+    ordered = ranked([old, new])
+    assert [s.title for s, _ in ordered] == ["Golden Hour", "Adorn"]
+    assert ordered[0][1] == ["most recently heard: last heard 2026-12-16 04:00 UTC"]
+
+
+def test_a_new_criterion_ranks_without_touching_the_list() -> None:
+    a = _song(title="A", sighting_count=1)
+    b = _song(title="B", sighting_count=5)
+    most_heard = Criterion(
+        "most_heard",
+        lambda s: -s.sighting_count,
+        lambda s: f"heard {s.sighting_count}x",
+    )
+    ordered = ranked([a, b], (most_heard, *TO_BUY_CRITERIA))
+    assert [s.title for s, _ in ordered] == ["B", "A"]
+    assert ordered[0][1][0] == "heard 5x"

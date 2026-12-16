@@ -3,6 +3,7 @@
 POST /v1/discovery/sightings              record a sighting (discovery.sightings.write)
 POST /v1/discovery/songs/{id}/confirm     answer a think-I-have (discovery.songs.write)
 POST /v1/discovery/songs/{id}/skip        take a song off the to-buy list (discovery.songs.write)
+GET  /v1/discovery/lists/{list}           to-buy, think or rediscovered (discovery.songs.read)
 
 The owner holds all three scopes (the music-discoverer role); the
 sightings-only key his phone's Shortcut uses holds only the first
@@ -13,8 +14,9 @@ downloads or writes to Shazam or a streaming service.
 from __future__ import annotations
 
 import uuid
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
 from identity.types import Principal
 from mini_app_polis import logger as logger_mod
 from mini_app_polis.logger import LOG_SUCCESS
@@ -26,8 +28,10 @@ from ..database import get_db_session
 from ..models import DiscoverySong
 from ..schemas import (
     DiscoveryConfirm,
+    DiscoveryListItem,
     DiscoverySkip,
     DiscoverySongOut,
+    DiscoverySourceCount,
     Envelope,
     SightingCreate,
     api_error,
@@ -115,3 +119,40 @@ async def skip_song(
     await session.commit()
     await session.refresh(song)
     return success_envelope(svc.song_out(song), count=1, total=1)
+
+
+@router.get(
+    "/discovery/lists/{name}",
+    response_model=Envelope[list[DiscoveryListItem]],
+    summary="A discovery list",
+    description="to-buy: songs not had and not skipped, ranked by the scoring"
+    " criteria, each with why it ranks there; think: near matches to settle;"
+    " rediscovered: songs heard that the catalog holds. Every song not had is"
+    " resolved again first, so one that reached the catalog leaves to-buy.",
+)
+async def discovery_list(
+    name: Literal["to-buy", "think", "rediscovered"],
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    _principal: Principal = Depends(require_scope("discovery.songs.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[list[DiscoveryListItem]]:
+    """Resolve the songs not had again, then serve one page of the list."""
+    await svc.refresh_unowned(session)
+    await session.commit()
+    rows = await svc.list_songs(session, name)
+    page = rows[offset : offset + limit]
+    sources = await svc.source_counts(session, [song.id for song, _ in page])
+    data = [
+        DiscoveryListItem(
+            song=svc.song_out(song),
+            sources=[
+                DiscoverySourceCount(source=source, count=count)
+                for source, count in sources.get(song.id, [])
+            ],
+            rank=offset + i + 1,
+            reasons=reasons,
+        )
+        for i, (song, reasons) in enumerate(page)
+    ]
+    return success_envelope(data, count=len(data), total=len(rows))

@@ -2661,3 +2661,24 @@ class BookingAvailability(BaseModel):
 
     type: BookingTypeOut = Field(..., description="The booking type.")
     slots: list[BookingSlot] = Field(..., description="Bookable times, soonest first.")
+
+
+class DiscoverySourceCount(BaseModel):
+    """How many times a song was heard through one source."""
+
+    source: str = Field(..., description="Where it came from: shazam, text...")
+    count: int = Field(..., ge=1, description="Sightings through it.")
+
+
+class DiscoveryListItem(BaseModel):
+    """A song on one of the discovery lists, with its sightings and, on the
+    to-buy list, why it ranks where it does."""
+
+    song: DiscoverySongOut = Field(..., description="The song.")
+    sources: list[DiscoverySourceCount] = Field(
+        ..., description="Its sightings by source, most first."
+    )
+    rank: int = Field(..., ge=1, description="Its place in the list, from 1.")
+    reasons: list[str] = Field(
+        ..., description="Why it ranks there, one line per scoring criterion."
+    )
