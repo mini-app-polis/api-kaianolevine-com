@@ -86,6 +86,11 @@ def get_stripe() -> StripePayments | None:
     return StripePayments(key) if key else None
 
 
+def get_publishable_key() -> str:
+    """The Stripe publishable key the browser needs; empty when unset."""
+    return (_app_settings().STRIPE_BOOKING_PUBLISHABLE_KEY or "").strip()
+
+
 def _metadata(type_id: str, option: svc.PriceOption, starts_at: dt.datetime) -> dict:
     """What a booking payment says it is for, in Stripe."""
     return {
@@ -190,7 +195,8 @@ async def start_payment(
             400, "no_payment_needed", "This option is booked without a card"
         )
     stripe = get_stripe()
-    if stripe is None:
+    publishable_key = get_publishable_key()
+    if stripe is None or not publishable_key:
         raise api_error(503, "booking_unavailable", "Payment is not set up")
     try:
         intent = await stripe.hold(
@@ -206,6 +212,7 @@ async def start_payment(
     data = BookingPaymentStarted(
         payment_intent_id=intent.id,
         client_secret=intent.client_secret,
+        publishable_key=publishable_key,
         amount=intent.amount,
         currency=intent.currency,
     )

@@ -2785,6 +2785,9 @@ class BookingPaymentStarted(BaseModel):
 
     payment_intent_id: str = Field(..., description="Sent back when booking.")
     client_secret: str = Field(..., description="For Stripe.js; never stored.")
+    publishable_key: str = Field(
+        ..., description="The Stripe publishable key Stripe.js is started with."
+    )
     amount: int = Field(..., description="In the currency's smallest unit.")
     currency: str = Field(..., description="ISO currency code, lower case.")
 
