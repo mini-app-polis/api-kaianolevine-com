@@ -47,6 +47,7 @@ Route groups:
 - `/v1/stats/summaries`, `/v1/stats/summaries/{year}`, `/v1/stats/summaries/{year}/songs` — annual DJ summaries and each year's full song list, computed from the year's sets (the current year updates as sets land)
 - `/v1/stats/collection` — the complete collection: every song on record, versions merged, marked with the years it was played
 - `/v1/spotify/playlists` — Spotify playlist catalog
+- `/v1/tidal/playlists` — TIDAL playlist catalog
 - `/v1/spotify/authorize`, `/v1/spotify/callback` — deejay-cog Spotify token re-authorisation
 - `/v1/tidal/authorize`, `/v1/tidal/callback` — owner's TIDAL sign-in, saving the refresh token music-history-cog uses
 - `/v1/live-plays`, `/v1/live-plays/recent` — VirtualDJ live play history
@@ -392,7 +393,7 @@ Required environment variables:
   successors (ecosystem-standards ADR-0020), which run its deejay functions;
   unset, each cannot authenticate and boot logs a warning.
   `music-history-cog` holds `set-history-writer` (`catalog.sets.write`,
-  `catalog.plays.write`: sets, Spotify playlists, live plays) and
+  `catalog.plays.write`: sets, Spotify and TIDAL playlists, live plays) and
   `notifier`. `music-catalog-cog` holds `catalog-library` (the library
   routes), `catalog-lookup` (`catalog.sets.write`, for
   `POST /v1/catalog/lookup`), `deejay-trigger` and `notifier`. Neither holds
@@ -453,7 +454,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | Routes | Why |
 |---|---|
 | `GET /v1/sets`, `/v1/sets/{id}`, `/v1/sets/{id}/tracks`, `/v1/tracks`, `/v1/tracks/{id}`, `/v1/catalog`, `/v1/catalog/{id}` | Public catalog reads backing the website. |
-| `GET /v1/stats/overview`, `/v1/stats/by-year`, `/v1/stats/top-artists`, `/v1/stats/top-tracks`, `/v1/stats/summaries`, `/v1/stats/summaries/{year}`, `/v1/stats/summaries/{year}/songs`, `/v1/stats/collection`, `/v1/spotify/playlists`, `/v1/live-plays/recent` | Public aggregate reads backing the website. |
+| `GET /v1/stats/overview`, `/v1/stats/by-year`, `/v1/stats/top-artists`, `/v1/stats/top-tracks`, `/v1/stats/summaries`, `/v1/stats/summaries/{year}`, `/v1/stats/summaries/{year}/songs`, `/v1/stats/collection`, `/v1/spotify/playlists`, `/v1/tidal/playlists`, `/v1/live-plays/recent` | Public aggregate reads backing the website. |
 | `GET /v1/evaluations`, `/v1/evaluations/summary`, `/v1/flags` | Pipeline Health and feature flags — read-only, no per-owner content. |
 | `POST /v1/contact` | Contact form. CORS + Turnstile gated rather than credential gated. |
 | `GET /v1/resume` | Public resume proxy. |

@@ -648,6 +648,29 @@ class SpotifyPlaylist(Base):
     )
 
 
+class TidalPlaylist(Base):
+    """Snapshot of one of the owner's TIDAL playlists, sent by the cog."""
+
+    __tablename__ = "tidal_playlists"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    tracks_total: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    last_modified_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    owner_id: Mapped[str] = mapped_column(String, nullable=False)
+    captured_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
 class LivePlay(Base):
     """Persisted live-play event ingested from listening history."""
 
