@@ -12,9 +12,15 @@ booking are the same intent at different stages:
     PATCH /v1/intents/{id}/confirm        make the booking
 
 These endpoints are public: YouCanBookMe's own booking pages call them from
-the browser. An intent that is never confirmed books nothing. The account
-side of the API (profiles, managing bookings) takes Basic auth with the
-account id and YOUCANBOOKME_API_KEY; nothing here needs it.
+the browser. An intent that is never confirmed books nothing.
+
+One call reads the account side, which takes Basic auth with the account id
+and the API key:
+
+    GET   /v1/bookings/{id}               a booking: cancelled, by whom, when
+
+Asked without auth, YouCanBookMe answers that endpoint with a reduced booking
+that always says ``cancelled: false``, so the status is only read with it.
 
 The response shapes were read from the live API against the owner's
 "you come to me" page (tests/fixtures/youcanbookme).
@@ -25,11 +31,14 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 BASE_URL = "https://api.youcanbook.me/v1"
 TIMEOUT = httpx.Timeout(15.0)
+#: The booking fields a cancellation is checked against.
+BOOKING_FIELDS = "id,cancelled,cancelledBy,cancelledAt"
 
 
 class YouCanBookMeError(Exception):
@@ -52,18 +61,33 @@ class Slot:
     free_units: int
 
 
+@dataclass(frozen=True)
+class BookingStatus:
+    """Whether a booking is cancelled, as YouCanBookMe holds it."""
+
+    cancelled: bool
+    #: BOOKER or OWNER, once cancelled.
+    cancelled_by: str | None
+    cancelled_at: dt.datetime | None
+
+
 class YouCanBookMe:
-    """The booking-intent endpoints. Pass ``transport`` to test without the
-    network."""
+    """The booking-intent endpoints, and a booking's status with the
+    account's ``account_id`` and ``api_key``. Pass ``transport`` to test
+    without the network."""
 
     def __init__(
         self,
         *,
         base_url: str = BASE_URL,
         transport: httpx.AsyncBaseTransport | None = None,
+        account_id: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._transport = transport
+        self._account_id = account_id
+        self._api_key = api_key
 
     async def _request(
         self, client: httpx.AsyncClient, method: str, path: str, **kw: Any
@@ -175,6 +199,47 @@ class YouCanBookMe:
         if not isinstance(booking_id, str) or not booking_id:
             raise YouCanBookMeError("confirmed intent: no booking id")
         return booking_id
+
+    async def booking_status(self, booking_id: str) -> BookingStatus:
+        """Whether the booking ``booking_id`` is cancelled, by whom and when.
+        Raises YouCanBookMeError without the account id and API key, or when
+        YouCanBookMe answers for another booking or not at all."""
+        if not (self._account_id and self._api_key):
+            raise YouCanBookMeError("booking status: no account id or API key")
+        async with httpx.AsyncClient(
+            timeout=TIMEOUT,
+            transport=self._transport,
+            auth=httpx.BasicAuth(self._account_id, self._api_key),
+        ) as client:
+            body = await self._request(
+                client,
+                "GET",
+                f"/bookings/{quote(booking_id, safe='')}",
+                params={"fields": BOOKING_FIELDS},
+            )
+        if body.get("id") != booking_id:
+            raise YouCanBookMeError("booking status: not the booking asked for")
+        return parse_booking_status(body)
+
+
+def parse_booking_status(body: dict[str, Any]) -> BookingStatus:
+    """A booking's cancellation fields. Anything but ``cancelled: true`` is
+    not cancelled; a time that cannot be read is left out."""
+    by = body.get("cancelledBy")
+    at = body.get("cancelledAt")
+    cancelled_at = None
+    if isinstance(at, str):
+        try:
+            cancelled_at = dt.datetime.fromisoformat(at)
+        except ValueError:
+            cancelled_at = None
+        if cancelled_at is not None and cancelled_at.tzinfo is None:
+            cancelled_at = cancelled_at.replace(tzinfo=dt.UTC)
+    return BookingStatus(
+        cancelled=body.get("cancelled") is True,
+        cancelled_by=by if isinstance(by, str) else None,
+        cancelled_at=cancelled_at,
+    )
 
 
 def parse_slots(body: dict[str, Any]) -> list[Slot]:
