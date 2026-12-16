@@ -19,6 +19,10 @@ Doppler reports which secret names changed in a config through its
 ``config.secrets.update`` webhook (``POST /v1/webhooks/doppler``, verified by
 signature). The names are kept as changes the rotator's sweep compares with
 the record, so a value changed outside the rotation process is found.
+A change in the settings vault's production config is not recorded: it
+redeploys the production services that read it
+(services/settings_redeploy.py), since Railway applies a variable only at
+the next deploy.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ import json
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
 from identity.types import Principal
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +64,7 @@ from ..services import (
     rotation_events,
     rotation_incidents,
     secret_changes,
+    settings_redeploy,
 )
 from ..services.webhook_signature import verify_sha256_signature
 
@@ -343,19 +348,23 @@ async def read_key_use(
 @router.post(
     "/webhooks/doppler",
     response_model=Envelope[DopplerWebhookResult],
-    summary="Doppler secrets.update webhook: which secret names changed",
+    summary="Doppler secrets.update webhook: which names changed",
     description=(
         "Receives Doppler's config.secrets.update webhook, verifies "
         "X-Doppler-Signature (HMAC-SHA256 over the raw body), and stores the "
         "names added, removed and updated in the prd or dev config of the "
         "recorded project. Doppler sends names, never values, and only names, "
         "the config and the time are kept. A retried delivery is stored once."
+        " A change in the settings vault's prd config stores nothing and "
+        "redeploys, after a short wait, the production Railway services that "
+        "read the names."
         " Intentionally public: Doppler's request signature gates it, not a bearer token."
     ),
     include_in_schema=False,
 )
 async def doppler_webhook(
     request: Request,
+    background: BackgroundTasks,
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[DopplerWebhookResult]:
@@ -390,7 +399,21 @@ async def doppler_webhook(
 
     if payload.get("type") != "config.secrets.update":
         return ignored("other_type")
-    if secret_changes.project_of(payload) != settings.DOPPLER_WEBHOOK_PROJECT:
+    project = secret_changes.project_of(payload)
+    if project == settings.DOPPLER_SETTINGS_PROJECT:
+        if secret_changes.config_of(payload) != "prd":
+            return ignored("other_config")
+        services = settings_redeploy.services_for(
+            (name for _, name in secret_changes.changed_names(payload)),
+            settings.RAILWAY_SETTINGS_SERVICES,
+        )
+        if not services:
+            return ignored("no_service")
+        queued = settings_redeploy.claim(services)
+        if queued:
+            background.add_task(settings_redeploy.redeploy_later, settings, queued)
+        return ignored("redeploying")
+    if project != settings.DOPPLER_WEBHOOK_PROJECT:
         return ignored("other_project")
     config = secret_changes.config_of(payload)
     if config is None:

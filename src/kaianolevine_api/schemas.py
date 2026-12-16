@@ -1004,7 +1004,8 @@ class DopplerWebhookResult(BaseModel):
     reason: str | None = Field(
         default=None,
         max_length=100,
-        description="Why nothing was stored: retried, other_type, other_config, other_project.",
+        description="Why nothing was stored: retried, other_type, other_config,"
+        " other_project; for the settings vault, redeploying or no_service.",
     )
 
 

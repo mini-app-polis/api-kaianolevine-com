@@ -264,3 +264,101 @@ async def test_changes_are_bounded_by_when_they_arrived(client: AsyncClient) -> 
 async def test_reading_changes_needs_the_scope(notifier_client) -> None:
     response = await notifier_client.get("/v1/secrets/changes")
     assert response.status_code == 403
+
+
+# ── the settings vault: production changes redeploy their services ────────
+
+SETTINGS_PROJECT = "mini-app-polis-settings"
+
+
+@pytest.fixture
+def redeploys(monkeypatch: pytest.MonkeyPatch):
+    """The settings map set, and redeploys caught rather than made."""
+    from kaianolevine_api.config import get_settings
+    from kaianolevine_api.services import settings_redeploy
+
+    monkeypatch.setenv(
+        "RAILWAY_SETTINGS_SERVICES",
+        json.dumps(
+            {
+                "DISCORD_PUBLIC_KEY": ["api-kaianolevine-com"],
+                "LOGGING_LEVEL": ["api-kaianolevine-com", "api-deejaytools"],
+            }
+        ),
+    )
+    get_settings.cache_clear()
+    settings_redeploy._waiting.clear()
+    caught = AsyncMock(return_value=[])
+    monkeypatch.setattr(settings_redeploy, "redeploy_later", caught)
+    yield caught
+    settings_redeploy._waiting.clear()
+    get_settings.cache_clear()
+
+
+async def test_a_production_setting_change_redeploys_its_services(
+    client: AsyncClient, db_session: AsyncSession, redeploys
+) -> None:
+    response = await _post(
+        client,
+        _delivery(config="prd", project=SETTINGS_PROJECT, updated=["LOGGING_LEVEL"]),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"stored": 0, "reason": "redeploying"}
+    assert redeploys.await_args.args[1] == ["api-deejaytools", "api-kaianolevine-com"]
+    assert await _stored(db_session) == []
+
+
+async def test_a_burst_of_setting_changes_queues_each_service_once(
+    client: AsyncClient, redeploys
+) -> None:
+    await _post(
+        client,
+        _delivery(config="prd", project=SETTINGS_PROJECT, updated=["LOGGING_LEVEL"]),
+    )
+    await _post(
+        client,
+        _delivery(
+            config="prd", project=SETTINGS_PROJECT, updated=["DISCORD_PUBLIC_KEY"]
+        ),
+    )
+
+    assert redeploys.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (
+            _delivery(
+                config="dev", project=SETTINGS_PROJECT, updated=["LOGGING_LEVEL"]
+            ),
+            "other_config",
+        ),
+        (
+            _delivery(config="prd", project=SETTINGS_PROJECT, updated=["UNREAD"]),
+            "no_service",
+        ),
+    ],
+)
+async def test_a_setting_change_with_nothing_to_redeploy_is_acknowledged(
+    client: AsyncClient, db_session: AsyncSession, redeploys, payload, reason
+) -> None:
+    response = await _post(client, payload)
+
+    assert response.json()["data"] == {"stored": 0, "reason": reason}
+    redeploys.assert_not_awaited()
+    assert await _stored(db_session) == []
+
+
+async def test_an_unsigned_setting_change_redeploys_nothing(
+    client: AsyncClient, redeploys
+) -> None:
+    response = await _post(
+        client,
+        _delivery(config="prd", project=SETTINGS_PROJECT, updated=["LOGGING_LEVEL"]),
+        secret="wrong",
+    )
+
+    assert response.status_code == 401
+    redeploys.assert_not_awaited()
