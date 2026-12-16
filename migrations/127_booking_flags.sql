@@ -1,4 +1,4 @@
--- Migration 127: booking rules as feature flags (VN-7)
+-- Migration 127: booking rules as feature flags
 --
 -- A booking type's length and the buffer kept around other commitments are
 -- the owner's to change at any time (PATCH /v1/flags/{name}), with no

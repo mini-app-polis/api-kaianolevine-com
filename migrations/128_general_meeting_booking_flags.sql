@@ -1,4 +1,4 @@
--- Migration 128: booking rules for the general-meeting type (VN-7)
+-- Migration 128: booking rules for the general-meeting type
 --
 -- The same two flags migration 127 seeds for the first type, for the
 -- general-meeting type: an hour and no buffer, a guess for the owner to set

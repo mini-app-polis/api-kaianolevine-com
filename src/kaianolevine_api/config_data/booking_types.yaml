@@ -1,4 +1,4 @@
-# Booking types (VN-7): what a visitor can book on the owner's sites, and the
+# Booking types: what a visitor can book on the owner's sites, and the
 # rules the API applies on top of YouCanBookMe's open times
 # (services/booking.py). Configuration, never code: a new type, a longer
 # buffer or another person is a change here.
@@ -16,6 +16,10 @@
 # the type books (its id in the page's settings). address_location: on a
 # page where the booker says where to meet, the page's location id their
 # address answers; the booking flow then asks for an address.
+#
+# form: the page's question codes (services/booking.py BookingForm). rate is
+# the page's question the chosen rate goes to, so the owner's confirmation
+# and calendar say whether the booking was paid or is to be paid in cash.
 
 people:
   kaiano:
@@ -27,23 +31,31 @@ types:
     person: kaiano
     title: "WCS lesson: you come to me"
     youcanbookme_subdomain: kaiano-wcs-youcometome
+    form:
+      rate: RATE
 
   wcs-i-come-to-you:
     person: kaiano
     title: "WCS lesson: I come to you"
     youcanbookme_subdomain: kaiano-wcs-icometoyou
+    form:
+      rate: RATE
     address_location: loc_f1f3d52c-0e00-42be-9ca3-872e9636ac55
 
   wcs-swingesota:
     person: kaiano
     title: "WCS lesson at SWINGesota: 50 minutes"
     youcanbookme_subdomain: kaiano-wcs-swingesota
+    form:
+      rate: RATE
     youcanbookme_appointment_type: jsid7743571
 
   wcs-swingesota-25:
     person: kaiano
     title: "WCS lesson at SWINGesota: 25 minutes"
     youcanbookme_subdomain: kaiano-wcs-swingesota
+    form:
+      rate: RATE
     youcanbookme_appointment_type: jsid9951942
 
   general-meeting:
@@ -55,3 +67,5 @@ types:
     person: kaiano
     title: "WCS lesson: at a weekend convention"
     youcanbookme_subdomain: kaiano-wcs-convention
+    form:
+      rate: RATE

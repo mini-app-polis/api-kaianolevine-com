@@ -18,7 +18,10 @@
 # it freed, so the process's memory, which Railway bills by the minute, can
 # keep growing between deploys; two shared arenas let freed memory be reused.
 
-FROM python:3.14-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b
+# The base image comes through mirror.gcr.io, Google's public copy of Docker
+# Hub: the same image at the same digest, without Docker Hub's limits on the
+# shared CI runners, which have refused anonymous pulls outright.
+FROM mirror.gcr.io/library/python:3.14-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /usr/local/bin/uv
 

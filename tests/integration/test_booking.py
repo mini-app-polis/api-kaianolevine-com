@@ -233,8 +233,13 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
     form = youcanbookme["bookings"][-1]["form"]
     assert "location" not in youcanbookme["bookings"][-1]
     assert form == [
-        {"id": "FNAME", "value": "Ann Example"},
+        {"id": "FNAME", "value": "Ann"},
+        {"id": "LNAME", "value": "Example"},
         {"id": "EMAIL", "value": "ann@example.com"},
+        {
+            "id": "RATE",
+            "value": "PAY IN CASH: collect payment at the lesson (Pay in cash)",
+        },
     ]
 
 
@@ -299,16 +304,17 @@ async def test_a_swingesota_lesson_books_its_appointment_type(
 
 async def test_the_new_wcs_types_are_seeded(client, youcanbookme) -> None:
     expected = {
-        "wcs-i-come-to-you": (60, 8000),
-        "wcs-swingesota": (50, 7000),
-        "wcs-swingesota-25": (25, 3500),
+        "wcs-i-come-to-you": (60, [8000, 6000, 0]),
+        "wcs-swingesota": (50, [7000, 5000, 0]),
+        "wcs-swingesota-25": (25, [3500, 2500, 0]),
     }
-    for type_id, (minutes, regular) in expected.items():
+    for type_id, (minutes, amounts) in expected.items():
         kind = (await client.get(ROUTE.format(type_id))).json()["data"]["type"]
         assert kind["duration_minutes"] == minutes, type_id
         assert kind["refund_notice_hours"] == 24, type_id
+        assert kind["late_refund_percent"] == 0, type_id
         assert [p["id"] for p in kind["prices"]] == ["regular", "discounted", "cash"]
-        assert kind["prices"][0]["amount"] == regular, type_id
+        assert [p["amount"] for p in kind["prices"]] == amounts, type_id
 
 
 async def test_a_time_not_open_is_refused(client, youcanbookme, challenge) -> None:
@@ -673,6 +679,8 @@ async def test_a_paid_booking_is_captured_once_booked_and_recorded(
 
     assert response.status_code == 200, response.text
     assert stripe.intents[pid]["status"] == "succeeded"
+    rate = youcanbookme["bookings"][-1]["form"][-1]
+    assert rate == {"id": "RATE", "value": "Paid by card: $70 (Regular)"}
     (row,) = await _bookings(db_session)
     assert (row.price_nickname, row.amount, row.payment_intent_id, row.status) == (
         "Regular",

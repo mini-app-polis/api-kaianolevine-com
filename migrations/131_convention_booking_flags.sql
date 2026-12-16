@@ -1,4 +1,4 @@
--- Migration 131: booking rules for the wcs-convention type (VN-7)
+-- Migration 131: booking rules for the wcs-convention type
 --
 -- The flags the first WCS type has (migrations 127, 129 and 130), for a
 -- lesson at a weekend convention: an hour, no buffer, a full refund with a

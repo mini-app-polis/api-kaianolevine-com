@@ -1,4 +1,4 @@
--- Migration 130: a booking type's price options, as a feature flag (VN-7)
+-- Migration 130: a booking type's price options, as a feature flag
 --
 -- The options a visitor chooses from when booking, the owner's to change
 -- with PATCH /v1/flags/{name}, no deploy:

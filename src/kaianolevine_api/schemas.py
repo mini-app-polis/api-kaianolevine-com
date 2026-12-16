@@ -2636,7 +2636,7 @@ class DiscoverySkip(BaseModel):
     note: str | None = Field(default=None, max_length=1000, description="Why.")
 
 
-# --- Booking (VN-7) ---------------------------------------------------------
+# --- Booking ---------------------------------------------------------------
 
 
 class BookingPriceOut(BaseModel):

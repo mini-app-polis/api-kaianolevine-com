@@ -1,4 +1,4 @@
-"""Booking types, and the open times the sites show for each (VN-7).
+"""Booking types, and the open times the sites show for each.
 
 A booking type is configuration (``config_data/booking_types.yaml``), never
 code: whose it is and which YouCanBookMe page books it. How long a booking
@@ -85,12 +85,27 @@ class BookingPerson(BaseModel):
 
 class BookingForm(BaseModel):
     """The booking page's question codes the site's answers go to. EMAIL is
-    YouCanBookMe's own; the name's code is the page's (FNAME by default)."""
+    YouCanBookMe's own; the name's codes are the page's (FNAME and LNAME by
+    default). rate, when the page has such a question, gets which price
+    option was chosen and whether it is paid, so the owner's confirmation
+    and calendar say so."""
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(default="FNAME", min_length=1, description="The name's code.")
+    name: str = Field(
+        default="FNAME", min_length=1, description="The first name's code."
+    )
+    last_name: str | None = Field(
+        default="LNAME",
+        min_length=1,
+        description="The last name's code; none sends the whole name as the first.",
+    )
     email: str = Field(default="EMAIL", min_length=1, description="The email's code.")
+    rate: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The code of the page's question the chosen rate goes to.",
+    )
 
 
 class BookingType(BaseModel):
@@ -153,6 +168,47 @@ class BookingConfig(BaseModel):
         for person in self.people.values():
             ZoneInfo(person.time_zone)
         return self
+
+
+def split_name(name: str) -> tuple[str, str]:
+    """A name as typed, as a first name and the rest: "Ann Marie Example" is
+    ("Ann", "Marie Example"); a single word has no last name."""
+    first, _, rest = " ".join(name.split()).partition(" ")
+    return first, rest
+
+
+def format_amount(amount: int, currency: str = CURRENCY) -> str:
+    """Cents as the booker reads them: $70, $70.50; other currencies by code."""
+    whole, cents = divmod(amount, 100)
+    number = f"{whole:,}" if not cents else f"{whole:,}.{cents:02d}"
+    return f"${number}" if currency == CURRENCY else f"{number} {currency.upper()}"
+
+
+def rate_note(option: PriceOption) -> str:
+    """What the owner reads about the rate: a cash booking says plainly that
+    payment is to be collected; a card one says it is paid."""
+    if option.amount == 0:
+        return f"PAY IN CASH: collect payment at the lesson ({option.label})"
+    return f"Paid by card: {format_amount(option.amount, option.currency)} ({option.label})"
+
+
+def form_answers(
+    form: BookingForm, *, name: str, email: str, option: PriceOption | None
+) -> list[dict[str, str]]:
+    """The booking page's form answers for a booking: the name, split when the
+    page has a last name, the email, and the rate when the page asks for it
+    and the type has options."""
+    if form.last_name is None:
+        answers = [{"id": form.name, "value": " ".join(name.split())}]
+    else:
+        first, last = split_name(name)
+        answers = [{"id": form.name, "value": first}]
+        if last:
+            answers.append({"id": form.last_name, "value": last})
+    answers.append({"id": form.email, "value": email.strip()})
+    if form.rate is not None and option is not None:
+        answers.append({"id": form.rate, "value": rate_note(option)})
+    return answers
 
 
 def load_config(path: Path = TYPES_PATH) -> BookingConfig:
