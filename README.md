@@ -60,6 +60,7 @@ Route groups:
 - `/v1/webhooks/sentry` — Sentry internal-integration issue webhook; opens, reopens and closes one GitHub Issue per production Sentry issue (signature-verified)
 - `/v1/notify` — ad-hoc Discord notifications for cogs and scripts
 - `/v1/contact` — public contact form (CORS + Turnstile gated)
+- `/v1/booking/types/{id}/availability`, `/v1/booking/types/{id}/bookings` — booking on the owner's sites through YouCanBookMe: a type's open times, its length and its cancellation policy (flags `flags.booking.<type>.*`), and booking one (Turnstile gated). Each booking made is recorded in `bookings`; types are `config_data/booking_types.yaml`
 - `/v1/resume` — resume PDF proxy (Google Drive)
 - `/v1/wcs/transcripts`, `/v1/wcs/notes`, `/v1/wcs/notes/all`, `/v1/wcs/notes/{id}` — WCS notes pipeline (legacy)
 - `/v1/wcs/sources` — ingest WCS lesson extractions
@@ -459,6 +460,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `GET /v1/stats/overview`, `/v1/stats/by-year`, `/v1/stats/top-artists`, `/v1/stats/top-tracks`, `/v1/stats/summaries`, `/v1/stats/summaries/{year}`, `/v1/stats/summaries/{year}/songs`, `/v1/stats/collection`, `/v1/spotify/playlists`, `/v1/tidal/playlists`, `/v1/live-plays/recent` | Public aggregate reads backing the website. |
 | `GET /v1/evaluations`, `/v1/evaluations/summary`, `/v1/flags` | Pipeline Health and feature flags — read-only, no per-owner content. |
 | `POST /v1/contact` | Contact form. CORS + Turnstile gated rather than credential gated. |
+| `GET /v1/booking/types/{id}/availability`, `POST /v1/booking/types/{id}/bookings` | Booking flow on the owner's sites. Availability is public; booking is Turnstile gated rather than credential gated. |
 | `GET /v1/resume` | Public resume proxy. |
 | `GET /v1/github/status` | Public repo status board; same response for every caller, only what the committed config permits. |
 | `GET /v1/pipeline/delivery` | Pipeline Health's delivery figures; public repositories' CI only, which GitHub already shows anyone. |

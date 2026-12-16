@@ -14,7 +14,11 @@ A booking is gated as the contact form is: a Cloudflare Turnstile token,
 not a bearer token. The chosen time is checked against YouCanBookMe's open
 times as they stand, with the type's rules, before it is booked through
 YouCanBookMe, which sends its own confirmation, reminders and calendar
-event.
+event. The booking is then recorded; if that fails, the visitor is still
+told it is booked, since YouCanBookMe holds it, and the failure is logged.
+
+The availability answer also states the type's cancellation policy, from
+its flags, so the booking form can say it.
 """
 
 from __future__ import annotations
@@ -88,6 +92,7 @@ async def booking_availability(
     person = config.people[kind.person]
     zone = ZoneInfo(person.time_zone)
     rules = await svc.booking_rules(session, type_id)
+    policy = await svc.refund_policy(session, type_id)
     try:
         slots = await _open_times(get_youcanbookme(), kind.youcanbookme_subdomain)
     except YouCanBookMeError as exc:
@@ -103,6 +108,8 @@ async def booking_availability(
             person=person.display_name,
             duration_minutes=rules.duration_minutes,
             time_zone=person.time_zone,
+            refund_notice_hours=policy.refund_notice_hours,
+            late_refund_percent=policy.late_refund_percent,
         ),
         slots=[
             BookingSlot(starts_at=s.starts_at, ends_at=s.starts_at + duration)
@@ -176,6 +183,19 @@ async def book(
         ) from exc
     finally:
         _cache.pop(kind.youcanbookme_subdomain, None)
+    try:
+        await svc.record_booking(
+            session,
+            owner_id=kind.person,
+            type_id=type_id,
+            booking_id=booking_id,
+            starts_at=starts_at,
+        )
+    except Exception:
+        await session.rollback()
+        _log.exception(
+            "%s booking %s confirmed but not recorded", LOG_FAILURE, booking_id
+        )
     duration = dt.timedelta(minutes=rules.duration_minutes)
     data = BookingConfirmed(
         booking_id=booking_id,

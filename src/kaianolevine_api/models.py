@@ -2271,3 +2271,42 @@ class DiscoverySighting(Base):
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class Booking(Base):
+    """A booking made on the owner's sites, once YouCanBookMe confirmed it
+    (migration 129). owner_id is the booking type's person."""
+
+    __tablename__ = "bookings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_id: Mapped[str] = mapped_column(Text, nullable=False)
+    type_id: Mapped[str] = mapped_column(Text, nullable=False)
+    youcanbookme_booking_id: Mapped[str] = mapped_column(
+        Text, nullable=False, unique=True
+    )
+    starts_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    #: The Stripe price chosen, its nickname and amount (smallest currency
+    #: unit), and the PaymentIntent: empty until payment is taken.
+    stripe_price_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price_nickname: Mapped[str | None] = mapped_column(Text, nullable=True)
+    amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_intent_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: booked, for now.
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    #: What a cancellation refunded, and the rule that decided it.
+    refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    refund_rule: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )

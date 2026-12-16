@@ -14,6 +14,7 @@ from kaianolevine_api.services.booking import (
     BookingConfig,
     BookingRules,
     BookingType,
+    RefundPolicy,
     flag_name,
     load_config,
     offered,
@@ -264,3 +265,44 @@ async def test_a_booking_that_does_not_finish_is_an_error(
 
 def test_a_type_answers_the_page_s_question_codes() -> None:
     assert _type().form.name == "FNAME" and _type().form.email == "EMAIL"
+
+
+def test_the_cancellation_policy_has_its_own_flags() -> None:
+    assert flag_name("wcs-you-come-to-me", "refund_notice_hours") == (
+        "flags.booking.wcs-you-come-to-me.refund_notice_hours"
+    )
+    assert flag_name("general-meeting", "late_refund_percent") == (
+        "flags.booking.general-meeting.late_refund_percent"
+    )
+
+
+def test_a_policy_out_of_range_is_refused() -> None:
+    assert RefundPolicy(refund_notice_hours=0, late_refund_percent=100)
+    with pytest.raises(ValueError):
+        RefundPolicy(refund_notice_hours=-1, late_refund_percent=0)
+    with pytest.raises(ValueError):
+        RefundPolicy(refund_notice_hours=24, late_refund_percent=101)
+
+
+def test_a_booking_record_leaves_payment_and_refund_empty_until_they_happen() -> None:
+    from kaianolevine_api.models import Booking
+
+    columns = Booking.__table__.columns
+    for name in (
+        "stripe_price_id",
+        "price_nickname",
+        "amount",
+        "payment_intent_id",
+        "refund_amount",
+        "refund_rule",
+    ):
+        assert columns[name].nullable, name
+    for name in (
+        "owner_id",
+        "type_id",
+        "youcanbookme_booking_id",
+        "starts_at",
+        "status",
+    ):
+        assert not columns[name].nullable, name
+    assert columns["youcanbookme_booking_id"].unique

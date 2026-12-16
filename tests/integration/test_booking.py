@@ -11,7 +11,9 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from sqlalchemy import select
 
+from kaianolevine_api.models import Booking
 from kaianolevine_api.routers import booking as booking_router
 from kaianolevine_api.services.youcanbookme import YouCanBookMe
 
@@ -307,3 +309,86 @@ async def test_booking_needs_turnstile_set_up_and_a_known_type(
     assert (
         await client.post(BOOK.format("wcs-you-come-to-me"), json=bad)
     ).status_code == 422
+
+
+# ── the booking record and the cancellation policy (migration 129) ────────
+
+
+async def _bookings(db_session) -> list[Booking]:
+    return list((await db_session.execute(select(Booking))).scalars().all())
+
+
+async def test_a_booking_is_recorded(
+    client, youcanbookme, challenge, db_session
+) -> None:
+    starts_at = _first_open()
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(starts_at)
+    )
+
+    assert response.status_code == 200, response.text
+    (row,) = await _bookings(db_session)
+    assert row.owner_id == "kaiano"
+    assert row.type_id == "wcs-you-come-to-me"
+    assert row.youcanbookme_booking_id == "bk_1"
+    assert row.starts_at == dt.datetime.fromisoformat(starts_at)
+    assert row.status == "booked"
+    assert row.stripe_price_id is None and row.amount is None
+    assert row.payment_intent_id is None and row.refund_amount is None
+
+
+async def test_a_booking_not_recorded_is_still_confirmed(
+    client, youcanbookme, challenge, db_session, monkeypatch
+) -> None:
+    async def fail(*args, **kwargs):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(booking_router.svc, "record_booking", fail)
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["booking_id"] == "bk_1"
+    assert await _bookings(db_session) == []
+
+
+async def test_a_refused_booking_records_nothing(
+    client, youcanbookme, challenge, db_session
+) -> None:
+    taken = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request("2026-12-16T03:15:00+00:00"),
+    )
+    youcanbookme["confirm"] = 500
+    failed = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+    challenge["passed"] = False
+    refused = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+
+    assert [r.status_code for r in (taken, failed, refused)] == [409, 502, 400]
+    assert await _bookings(db_session) == []
+
+
+async def test_the_seeded_policy_is_served_for_every_type(client, youcanbookme) -> None:
+    for type_id in ("wcs-you-come-to-me", "general-meeting"):
+        kind = (await client.get(ROUTE.format(type_id))).json()["data"]["type"]
+        assert kind["refund_notice_hours"] == 24
+        assert kind["late_refund_percent"] == 0
+
+
+async def test_the_owner_changes_the_policy_with_no_deploy(
+    client, youcanbookme
+) -> None:
+    await _set(client, "refund_notice_hours", "48")
+    await _set(client, "late_refund_percent", "50")
+    kind = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]["type"]
+    assert (kind["refund_notice_hours"], kind["late_refund_percent"]) == (48, 50)
+
+    await _set(client, "refund_notice_hours", "a day")
+    await _set(client, "late_refund_percent", "150")
+    kind = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]["type"]
+    assert (kind["refund_notice_hours"], kind["late_refund_percent"]) == (24, 0)
