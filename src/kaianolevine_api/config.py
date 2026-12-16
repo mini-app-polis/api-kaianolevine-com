@@ -131,6 +131,17 @@ class Settings(BaseSettings):
     # The Doppler project whose changes are recorded. A delivery for any other
     # project is acknowledged and stored nowhere.
     DOPPLER_WEBHOOK_PROJECT: str = "mini-app-polis-secrets"
+    # The settings vault: a change to a production setting there redeploys
+    # the Railway services that read it (services/settings_redeploy.py).
+    DOPPLER_SETTINGS_PROJECT: str = "mini-app-polis-settings"
+    # JSON, each settings vault name to the Railway services that read it in
+    # production; written by the Doppler layout. Unset, nothing is redeployed.
+    RAILWAY_SETTINGS_SERVICES: str | None = None
+    # A Railway project token for the production environment, which the
+    # settings redeploy uses. Unset, nothing is redeployed.
+    RAILWAY_REDEPLOY_TOKEN: str | None = None
+    # Seconds a settings redeploy waits for Doppler's sync to reach Railway.
+    REDEPLOY_DELAY_SECONDS: float = 60.0
     # Which GitHub events this service has a policy for. The outer gate only:
     # what each event actually forwards is decided per-event in
     # routers.notifications, since GitHub's webhooks filter by event type and

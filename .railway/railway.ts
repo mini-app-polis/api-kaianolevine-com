@@ -96,6 +96,7 @@ const SHARED = [
   "SIGNAL_CI_BRANCHES",
   "SPOTIPY_CLIENT_ID",
   "SPOTIPY_CLIENT_SECRET",
+  "STRIPE_BOOKING_API_KEY",
   "TIDAL_CLIENT_ID",
   "TIDAL_CLIENT_SECRET",
   "TURNSTILE_SECRET_KEY",
@@ -156,6 +157,8 @@ const SHARED = [
   "SPOTIFY_OWNER_USER_ID",
   "DOPPLER_TIDAL_WRITE_TOKEN",
   "TIDAL_OWNER_USER_ID",
+  // The production project token the settings redeploy uses.
+  "RAILWAY_REDEPLOY_TOKEN",
 ];
 
 export default defineRailway((ctx) => {
@@ -189,6 +192,10 @@ export default defineRailway((ctx) => {
       // The names whose values the startup settings log may show; Doppler
       // writes it from mini-app-polis/infra, and mini_app_polis reads it.
       SETTINGS_ALLOWLIST: preserve(),
+      // Each settings vault name to the production services that read it,
+      // which the settings redeploy reads; Doppler writes it from
+      // mini-app-polis/infra.
+      RAILWAY_SETTINGS_SERVICES: preserve(),
       // The commit the service runs, which GET /version reports. The
       // pipeline's deploy stage sets it at each deploy; it is not in Doppler.
       SOURCE_COMMIT: preserve(),

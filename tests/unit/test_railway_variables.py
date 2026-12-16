@@ -36,6 +36,8 @@ NOT_DECLARED: dict[str, str] = {
     "TIDAL_DOPPLER_PROJECT": "the code default is the production project",
     "TIDAL_DOPPLER_CONFIG": "the code default is the production config",
     "DOPPLER_WEBHOOK_PROJECT": "the code default is the recorded Doppler project",
+    "DOPPLER_SETTINGS_PROJECT": "the code default is the settings vault project",
+    "REDEPLOY_DELAY_SECONDS": "code default, reviewed in config.py",
     "SENTRY_PROJECT_REPOS": "code default, reviewed in config.py",
     "SPOTIFY_TOKEN_CHECK_INTERVAL_SECS": "code default, reviewed in config.py",
     "WCS_QA_EMBEDDING_MODEL": "versioned with the embeddings, changed in code",
