@@ -1,3 +1,10 @@
+# [2.113.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.112.0...v2.113.0) (2026-12-16)
+
+
+### Features
+
+* show the TIDAL user id on the wrong-account page so the owner can find theirs ([7c8f495](https://github.com/mini-app-polis/api-kaianolevine-com/commit/7c8f495598ac66dd4d29cde6eb63e163febf080f))
+
 # [2.112.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.111.0...v2.112.0) (2026-12-16)
 
 
