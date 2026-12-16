@@ -1,3 +1,13 @@
+# [2.118.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.117.0...v2.118.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** book an open time through YouCanBookMe, gated by Turnstile ([f73b0ec](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f73b0ecd585d6688a1fcf8fe74f077d6804f37ea))
+* **discovery:** a song-logger machine that can record sightings and nothing else ([ac540b3](https://github.com/mini-app-polis/api-kaianolevine-com/commit/ac540b35bcdc80327a2c6f1d302a9308edc4049e))
+* **discovery:** record the songs in typed text, Spotify links and Shazam shares ([9b3537c](https://github.com/mini-app-polis/api-kaianolevine-com/commit/9b3537c4155fb7839d6b2ba2288c003530088110))
+* **discovery:** serve the to-buy list, the think-I-have queue and Rediscovered ([dd3f8dc](https://github.com/mini-app-polis/api-kaianolevine-com/commit/dd3f8dc3bece607e8c640fe4e07be6734c21bedd))
+
 # [2.117.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.116.0...v2.117.0) (2026-12-16)
 
 
