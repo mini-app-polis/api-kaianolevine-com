@@ -1,3 +1,15 @@
+# [2.112.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.111.0...v2.112.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.21.0 ([fcb1bd1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/fcb1bd1dc6021e291a94e532ffa28e5b74482b23))
+
+
+### Features
+
+* store TIDAL playlist snapshots next to Spotify's ([c755287](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c755287ea13472d644b827cd0ed5ea15cd119c13))
+
 # [2.111.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.110.0...v2.111.0) (2026-12-16)
 
 
