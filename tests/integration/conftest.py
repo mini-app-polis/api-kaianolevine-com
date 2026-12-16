@@ -457,6 +457,12 @@ _DEV_ROLES = {
     "set-history-writer": ["catalog.sets.write", "catalog.plays.write"],
     "catalog-lookup": ["catalog.sets.write"],
     "catalog-editor": ["catalog.tracks.write"],
+    "music-discoverer": [
+        "discovery.sightings.write",
+        "discovery.songs.read",
+        "discovery.songs.write",
+    ],
+    "sightings-logger": ["discovery.sightings.write"],
     "wcs-writer": [
         "wcs.notes.read",
         "wcs.notes.write",

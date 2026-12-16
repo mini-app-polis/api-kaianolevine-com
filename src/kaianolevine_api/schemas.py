@@ -2531,3 +2531,105 @@ class LastReviewedCommit(BaseModel):
     reviewed_at: dt.datetime | None = Field(
         ..., description="When that review was recorded; null when never reviewed."
     )
+
+
+# --- Music discovery (VN-3, migration 126) ---------------------------------
+
+DiscoveryState = Literal["have", "think", "dont"]
+DiscoveryCandidateKind = Literal["version", "artist_credit", "unidentified_file"]
+
+
+class DiscoveryContext(BaseModel):
+    """Where and how a song was heard. All optional."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event: str | None = Field(default=None, max_length=200, description="The event.")
+    whose_set: str | None = Field(
+        default=None, max_length=200, description="Whose set it was played in."
+    )
+    note: str | None = Field(default=None, max_length=1000, description="A note.")
+
+
+class SightingCreate(BaseModel):
+    """One time a song was heard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=300, description="Song title.")
+    artist: str = Field(..., min_length=1, max_length=300, description="Song artist.")
+    source: str = Field(
+        ...,
+        min_length=1,
+        max_length=40,
+        pattern=r"^[a-z0-9][a-z0-9_-]*$",
+        description="Where it came from: shazam, share, text, discord, spotify...",
+    )
+    sighted_at: dt.datetime | None = Field(
+        default=None, description="When it was heard; now when omitted."
+    )
+    context: DiscoveryContext = Field(
+        default_factory=DiscoveryContext, description="Event, whose set, a note."
+    )
+
+
+class DiscoveryCandidate(BaseModel):
+    """The near match a think-I-have asks about."""
+
+    kind: DiscoveryCandidateKind = Field(
+        ...,
+        description="version: another version, edit or owner edit of the song; "
+        "artist_credit: the same title under another artist credit; "
+        "unidentified_file: a library file not yet identified that might be it.",
+    )
+    title: str = Field(..., description="The near match's title.")
+    artist: str = Field(..., description="The near match's artist.")
+    catalog_id: uuid.UUID | None = Field(
+        default=None, description="The catalog entry, for version and artist_credit."
+    )
+    library_file_id: uuid.UUID | None = Field(
+        default=None, description="The library file, for unidentified_file."
+    )
+
+
+class DiscoverySongOut(BaseModel):
+    """A discovered song, its state and its sightings so far."""
+
+    id: uuid.UUID
+    title: str
+    artist: str
+    state: DiscoveryState = Field(
+        ...,
+        description="have: the catalog holds it; think: a near match to settle; "
+        "dont: not held, on the to-buy list unless skipped.",
+    )
+    catalog_id: uuid.UUID | None = Field(
+        default=None, description="The catalog entry it matched."
+    )
+    candidate: DiscoveryCandidate | None = Field(
+        default=None, description="The near match, while one is known."
+    )
+    confirmed: bool | None = Field(
+        default=None, description="The owner's answer to the near match."
+    )
+    skipped: bool = Field(..., description="Skipped off the to-buy list.")
+    skip_note: str | None = Field(default=None, description="Why it was skipped.")
+    sighting_count: int = Field(..., ge=0)
+    first_sighted_at: dt.datetime
+    last_sighted_at: dt.datetime
+
+
+class DiscoveryConfirm(BaseModel):
+    """The owner's answer to a think-I-have: does he have it?"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    has_it: bool = Field(..., description="True: he has it; false: he does not.")
+
+
+class DiscoverySkip(BaseModel):
+    """Take a song off the to-buy list for good."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=1000, description="Why.")

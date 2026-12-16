@@ -2202,3 +2202,72 @@ class SwingStationStats(Base):
     top_songs: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default="[]"
     )
+
+
+class DiscoverySong(Base):
+    """A song the owner heard and might want (migration 126)."""
+
+    __tablename__ = "discovery_songs"
+    __table_args__ = (UniqueConstraint("title_key", "artist_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    artist: Mapped[str] = mapped_column(Text, nullable=False)
+    title_key: Mapped[str] = mapped_column(Text, nullable=False)
+    artist_key: Mapped[str] = mapped_column(Text, nullable=False)
+    #: have, think or dont.
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    catalog_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("track_catalog.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    candidate: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    skipped_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    skip_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sighting_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_sighted_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    last_sighted_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class DiscoverySighting(Base):
+    """One time the owner heard a discovery song (migration 126)."""
+
+    __tablename__ = "discovery_sightings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    song_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("discovery_songs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    sighted_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    context: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default="{}"
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
