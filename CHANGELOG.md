@@ -1,3 +1,10 @@
+## [2.123.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.123.0...v2.123.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **booking:** send YouCanBookMe selections it accepts, and book I come to you and SWINGesota lessons ([6686cc1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/6686cc1327bb0831054ad966a7a85991c152af4c))
+
 # [2.123.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.122.0...v2.123.0) (2026-12-16)
 
 
