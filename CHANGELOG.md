@@ -1,3 +1,16 @@
+# [2.121.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.120.0...v2.121.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **booking:** name the card hold so it is not read as an access decision, and report Stripe's refusal reason ([27ef7cf](https://github.com/mini-app-polis/api-kaianolevine-com/commit/27ef7cf0178a19300f0020f685bca64ec5ca4a19))
+
+
+### Features
+
+* **booking:** serve each booking type's price options from a feature flag ([5defd80](https://github.com/mini-app-polis/api-kaianolevine-com/commit/5defd8070c1b11bcbdf9fb4f5e401247e769ca3f))
+* **booking:** take card payment with a booking through a manual-capture PaymentIntent ([9533da8](https://github.com/mini-app-polis/api-kaianolevine-com/commit/9533da8137e1c8ea5117bf68fad5e79a88a95565))
+
 # [2.120.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.119.0...v2.120.0) (2026-12-16)
 
 
