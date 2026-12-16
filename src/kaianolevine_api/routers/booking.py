@@ -41,7 +41,8 @@ _cache: dict[str, tuple[float, list[Slot]]] = {}
 
 
 def get_youcanbookme() -> YouCanBookMe:
-    """The YouCanBookMe client; tests replace it."""
+    """The YouCanBookMe client. Tests replace this function; it is called,
+    not injected, so the route's only dependency is the database session."""
     return YouCanBookMe()
 
 
@@ -65,7 +66,6 @@ async def _open_times(client: YouCanBookMe, subdomain: str) -> list[Slot]:
 )
 async def booking_availability(
     type_id: str,
-    client: YouCanBookMe = Depends(get_youcanbookme),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[BookingAvailability]:
     config = svc.booking_config()
@@ -76,7 +76,7 @@ async def booking_availability(
     zone = ZoneInfo(person.time_zone)
     rules = await svc.booking_rules(session, type_id)
     try:
-        slots = await _open_times(client, kind.youcanbookme_subdomain)
+        slots = await _open_times(get_youcanbookme(), kind.youcanbookme_subdomain)
     except YouCanBookMeError as exc:
         _log.warning("%s YouCanBookMe availability: %s", LOG_FAILURE, exc)
         raise api_error(

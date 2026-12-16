@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from kaianolevine_api.main import app
 from kaianolevine_api.routers import booking as booking_router
 from kaianolevine_api.services.youcanbookme import YouCanBookMe
 
@@ -24,7 +23,7 @@ def _fixture(name: str) -> dict:
 
 
 @pytest.fixture
-def youcanbookme():
+def youcanbookme(monkeypatch):
     """YouCanBookMe answering as the owner's page did; counts its intents."""
     calls: dict = {"intents": 0, "status": 200, "slots": None}
 
@@ -42,10 +41,9 @@ def youcanbookme():
         return httpx.Response(200, json=body)
 
     client = YouCanBookMe(transport=httpx.MockTransport(answer))
-    app.dependency_overrides[booking_router.get_youcanbookme] = lambda: client
+    monkeypatch.setattr(booking_router, "get_youcanbookme", lambda: client)
     booking_router._cache.clear()
     yield calls
-    app.dependency_overrides.pop(booking_router.get_youcanbookme, None)
     booking_router._cache.clear()
 
 
