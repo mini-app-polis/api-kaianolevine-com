@@ -1,7 +1,7 @@
-"""Register the ``/task`` slash command on the owner's Discord server.
+"""Register the ``/task`` and ``/song`` slash commands on the owner's Discord server.
 
 Run once, by a person, whenever the command's definition changes. Discord
-keeps it from then on; the API only answers the interactions it sends
+keeps them from then on; the API only answers the interactions it sends
 (routers/discord_interactions.py).
 
 It runs under Doppler in the ``owner-session`` project, which holds
@@ -16,7 +16,7 @@ there is no server id to configure. Registering a command of the same name
 again replaces it, so running this twice changes nothing. ``--dry-run``
 prints what would be registered, and where, and registers nothing.
 
-It prints the command and Discord's answer, never the token. A missing
+It prints the commands and Discord's answers, never the token. A missing
 setting or a refused request exits non-zero with a one-line reason.
 """
 
@@ -37,8 +37,8 @@ TIMEOUT_SECONDS = 20.0
 CHAT_INPUT = 1
 STRING = 3
 
-#: The command as Discord should know it. Names match
-#: services/discord_interactions.py (COMMAND, TEXT_OPTION).
+#: The commands as Discord should know them. Names match
+#: services/discord_interactions.py (COMMAND, SONG_COMMAND, TEXT_OPTION).
 COMMAND: dict[str, Any] = {
     "name": "task",
     "type": CHAT_INPUT,
@@ -53,6 +53,23 @@ COMMAND: dict[str, Any] = {
         }
     ],
 }
+
+SONG_COMMAND: dict[str, Any] = {
+    "name": "song",
+    "type": CHAT_INPUT,
+    "description": "Log songs you heard: a song a line, Spotify or Shazam links.",
+    "options": [
+        {
+            "name": "text",
+            "description": "One song a line ('Title - Artist'), or links.",
+            "type": STRING,
+            "required": True,
+            "max_length": 6000,
+        }
+    ],
+}
+
+COMMANDS = (COMMAND, SONG_COMMAND)
 
 SETTINGS = ("DISCORD_BOT_TOKEN", "DISCORD_APPLICATION_ID", "DISCORD_TASK_CHANNEL_ID")
 
@@ -82,8 +99,9 @@ def guild_of(http: httpx.Client, channel_id: str) -> str:
 
 def register(
     environ: dict[str, str], *, dry_run: bool, http: httpx.Client | None = None
-) -> dict[str, Any]:
-    """Register the command on the task channel's server; return Discord's answer."""
+) -> list[dict[str, Any]]:
+    """Register the commands on the task channel's server; return Discord's
+    answer to each."""
     settings = _settings(environ)
     client = http or httpx.Client(
         timeout=TIMEOUT_SECONDS,
@@ -95,13 +113,16 @@ def register(
         f"/guilds/{guild}/commands"
     )
     if dry_run:
-        return {"dry_run": True, "url": url, "command": COMMAND}
-    response = client.post(url, json=COMMAND)
-    if response.status_code not in (200, 201):
-        raise RegistrationError(
-            f"registering /task: {response.status_code} {response.text}"
-        )
-    return response.json()
+        return [{"dry_run": True, "url": url, "command": c} for c in COMMANDS]
+    answers = []
+    for command in COMMANDS:
+        response = client.post(url, json=command)
+        if response.status_code not in (200, 201):
+            raise RegistrationError(
+                f"registering /{command['name']}: {response.status_code} {response.text}"
+            )
+        answers.append(response.json())
+    return answers
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -56,10 +56,11 @@ Route groups:
 - `/v1/ingest` — set ingestion endpoint
 - `/v1/webhooks/github` — GitHub org webhook; filters deliveries by event, action and branch before forwarding to Discord (signature-verified)
 - `/v1/webhooks/doppler` — Doppler `config.secrets.update` webhook; stores the changed secret names, never values (signature-verified)
-- `/v1/discord/interactions` — Discord's interactions endpoint for the owner's `/task` command: files the typed text as a task (source `discord`, key `discord.<interaction id>`, no model call), answers "thinking…", and edits the reply to name the task once its id is minted. Only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID`; signature-verified
+- `/v1/discord/interactions` — Discord's interactions endpoint for the owner's `/task` and `/song` commands. `/task` files the typed text as a task (source `discord`, key `discord.<interaction id>`, no model call), answers "thinking…", and edits the reply to name the task once its id is minted. `/song` logs song sightings from the text exactly as `POST /v1/discovery/sightings/text` does (typed lines as source `discord`), answers "thinking…", and edits the reply to name each song logged with its state and each line it could not read. Only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID`; signature-verified
 - `/v1/webhooks/sentry` — Sentry internal-integration issue webhook; opens, reopens and closes one GitHub Issue per production Sentry issue (signature-verified)
 - `/v1/notify` — ad-hoc Discord notifications for cogs and scripts
 - `/v1/contact` — public contact form (CORS + Turnstile gated)
+- `/v1/booking/types/{id}/availability`, `/v1/booking/types/{id}/bookings` — booking on the owner's sites through YouCanBookMe: a type's open times, its length and its cancellation policy (flags `flags.booking.<type>.*`), and booking one (Turnstile gated). Each booking made is recorded in `bookings`; types are `config_data/booking_types.yaml`
 - `/v1/resume` — resume PDF proxy (Google Drive)
 - `/v1/wcs/transcripts`, `/v1/wcs/notes`, `/v1/wcs/notes/all`, `/v1/wcs/notes/{id}` — WCS notes pipeline (legacy)
 - `/v1/wcs/sources` — ingest WCS lesson extractions
@@ -420,7 +421,7 @@ Required environment variables:
   `code-reviewer` role, without `notifier`.
 - `DISCORD_PUBLIC_KEY`, `DISCORD_APPLICATION_ID`, `DISCORD_OWNER_USER_ID`,
   `DISCORD_TASK_CHANNEL_ID` — optional; the Discord application behind
-  `/task`. The command itself is registered once, by a person, with
+  `/task` and `/song`. The commands themselves are registered once, by a person, with
   `scripts/register_discord_commands.py` under the `owner-session`
   Doppler project, which holds `DISCORD_BOT_TOKEN` (never the service's).
 
@@ -459,6 +460,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `GET /v1/stats/overview`, `/v1/stats/by-year`, `/v1/stats/top-artists`, `/v1/stats/top-tracks`, `/v1/stats/summaries`, `/v1/stats/summaries/{year}`, `/v1/stats/summaries/{year}/songs`, `/v1/stats/collection`, `/v1/spotify/playlists`, `/v1/tidal/playlists`, `/v1/live-plays/recent` | Public aggregate reads backing the website. |
 | `GET /v1/evaluations`, `/v1/evaluations/summary`, `/v1/flags` | Pipeline Health and feature flags — read-only, no per-owner content. |
 | `POST /v1/contact` | Contact form. CORS + Turnstile gated rather than credential gated. |
+| `GET /v1/booking/types/{id}/availability`, `POST /v1/booking/types/{id}/bookings` | Booking flow on the owner's sites. Availability is public; booking is Turnstile gated rather than credential gated. |
 | `GET /v1/resume` | Public resume proxy. |
 | `GET /v1/github/status` | Public repo status board; same response for every caller, only what the committed config permits. |
 | `GET /v1/pipeline/delivery` | Pipeline Health's delivery figures; public repositories' CI only, which GitHub already shows anyone. |
@@ -468,7 +470,7 @@ Deliberately unauthenticated, per API-008 / DOC-011:
 | `POST /v1/webhooks/github` | GitHub org webhook. Gated by `X-Hub-Signature-256` over the raw body — the only credential GitHub can present — not by a bearer token. Signed with `GITHUB_WEBHOOK_SECRET`, or `GITHUB_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. |
 | `POST /v1/webhooks/doppler` | Doppler's secrets.update webhook. Gated by `X-Doppler-Signature` over the raw body, signed with `DOPPLER_WEBHOOK_SECRET`, or `DOPPLER_WEBHOOK_SECRET_PREVIOUS` while a rotation overlaps. Stores names only. |
 | `POST /v1/webhooks/sentry` | Sentry's issue webhook, from the internal integration. Gated by `Sentry-Hook-Signature` (hex HMAC-SHA256 over the raw body) with the integration's client secret, `SENTRY_WEBHOOK_SECRET`. Reads each new issue's latest event with `SENTRY_API_TOKEN` where set. |
-| `POST /v1/discord/interactions` | Discord's interactions endpoint for `/task`. Gated by `X-Signature-Ed25519` (Ed25519 over `X-Signature-Timestamp` and the raw body) with `DISCORD_PUBLIC_KEY`, the only credential Discord presents; only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID` may file a task. |
+| `POST /v1/discord/interactions` | Discord's interactions endpoint for `/task` and `/song`. Gated by `X-Signature-Ed25519` (Ed25519 over `X-Signature-Timestamp` and the raw body) with `DISCORD_PUBLIC_KEY`, the only credential Discord presents; only `DISCORD_OWNER_USER_ID` in `DISCORD_TASK_CHANNEL_ID` may file a task or log songs. |
 | `GET /health`, `GET /version`, `GET /` | Platform endpoints. `/` redirects to `/docs`. |
 
 Client parity is maintained with `mini_app_polis.api.KaianoApiClient`,

@@ -4,8 +4,11 @@ A booking type is configuration (``config_data/booking_types.yaml``), never
 code: whose it is and which YouCanBookMe page books it. How long a booking
 lasts and the buffer kept around other commitments are the owner's to change
 at any time, so they are feature flags (``flags.booking.<type>.duration_minutes``
-and ``.buffer_minutes``, migration 127). Each type belongs to one person,
-and what is shown for it names that person and no one else.
+and ``.buffer_minutes``, migration 127), and so is its cancellation policy
+(``.refund_notice_hours`` and ``.late_refund_percent``, migration 129). Each
+type belongs to one person, and what is shown for it names that person and
+no one else. A booking made is recorded (``record_booking``), so payment and
+refunds have somewhere to keep what was charged and refunded.
 
 YouCanBookMe stays the booking engine: it knows the calendars, so the open
 times it offers already leave out busy time. On top of that, the owner's
@@ -30,13 +33,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import FeatureFlag
+from ..models import Booking, FeatureFlag
 from .youcanbookme import Slot
 
 _log = get_logger()
 
 #: A booking's length when its flag is missing, off or unreadable.
 DEFAULT_DURATION_MINUTES = 60
+
+#: The cancellation policy when its flags are missing, off or unreadable:
+#: a full refund with a day's notice, nothing with less.
+DEFAULT_REFUND_NOTICE_HOURS = 24
+DEFAULT_LATE_REFUND_PERCENT = 0
+
+#: A booking's status once YouCanBookMe has confirmed it.
+BOOKED = "booked"
 
 TYPES_PATH = (
     Path(__file__).resolve().parent.parent / "config_data" / "booking_types.yaml"
@@ -169,6 +180,72 @@ async def booking_rules(session: AsyncSession, type_id: str) -> BookingRules:
         )
         buffer = 0
     return BookingRules(duration_minutes=duration, buffer_minutes=buffer)
+
+
+class RefundPolicy(BaseModel):
+    """A type's cancellation policy as the owner has set it."""
+
+    refund_notice_hours: int = Field(
+        ..., ge=0, le=24 * 365, description="Notice a full refund needs, in hours."
+    )
+    late_refund_percent: int = Field(
+        ..., ge=0, le=100, description="Percent refunded with less notice."
+    )
+
+
+async def refund_policy(session: AsyncSession, type_id: str) -> RefundPolicy:
+    """The type's cancellation policy from its flags. A flag that is missing,
+    disabled or not a whole number in range gives the default: 24 hours'
+    notice, nothing refunded late."""
+    limits = {
+        "refund_notice_hours": (DEFAULT_REFUND_NOTICE_HOURS, 24 * 365),
+        "late_refund_percent": (DEFAULT_LATE_REFUND_PERCENT, 100),
+    }
+    names = {rule: flag_name(type_id, rule) for rule in limits}
+    rows = (
+        await session.execute(
+            select(FeatureFlag).where(FeatureFlag.name.in_(list(names.values())))
+        )
+    ).scalars()
+    by_name = {row.name: row for row in rows}
+    values: dict[str, int] = {}
+    for rule, name in names.items():
+        default, top = limits[rule]
+        values[rule] = default
+        row = by_name.get(name)
+        if row is None or not row.enabled:
+            continue
+        try:
+            value = int((row.value or "").strip())
+        except ValueError:
+            _log.warning("%s %s is not a whole number: ignored", LOG_WARNING, name)
+            continue
+        if not 0 <= value <= top:
+            _log.warning("%s %s is out of range: ignored", LOG_WARNING, name)
+            continue
+        values[rule] = value
+    return RefundPolicy(**values)
+
+
+async def record_booking(
+    session: AsyncSession,
+    *,
+    owner_id: str,
+    type_id: str,
+    booking_id: str,
+    starts_at: dt.datetime,
+) -> Booking:
+    """Record a booking YouCanBookMe confirmed, and commit."""
+    row = Booking(
+        owner_id=owner_id,
+        type_id=type_id,
+        youcanbookme_booking_id=booking_id,
+        starts_at=starts_at,
+        status=BOOKED,
+    )
+    session.add(row)
+    await session.commit()
+    return row
 
 
 def _commitments(

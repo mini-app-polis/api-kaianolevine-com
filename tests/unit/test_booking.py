@@ -14,6 +14,7 @@ from kaianolevine_api.services.booking import (
     BookingConfig,
     BookingRules,
     BookingType,
+    RefundPolicy,
     flag_name,
     load_config,
     offered,
@@ -166,6 +167,17 @@ def test_the_booking_types_in_this_deploy_are_valid() -> None:
     assert config.people[kind.person].time_zone == "America/Chicago"
 
 
+def test_the_general_meeting_type_is_its_own_page() -> None:
+    config = load_config()
+    kind = config.types["general-meeting"]
+    assert kind.title == "General meeting"
+    assert kind.youcanbookme_subdomain == "kaiano-general-meeting"
+    assert config.people[kind.person].display_name == "Kaiano Levine"
+    assert flag_name("general-meeting", "duration_minutes") == (
+        "flags.booking.general-meeting.duration_minutes"
+    )
+
+
 def test_each_rule_has_its_own_flag() -> None:
     assert flag_name("wcs-you-come-to-me", "buffer_minutes") == (
         "flags.booking.wcs-you-come-to-me.buffer_minutes"
@@ -253,3 +265,44 @@ async def test_a_booking_that_does_not_finish_is_an_error(
 
 def test_a_type_answers_the_page_s_question_codes() -> None:
     assert _type().form.name == "FNAME" and _type().form.email == "EMAIL"
+
+
+def test_the_cancellation_policy_has_its_own_flags() -> None:
+    assert flag_name("wcs-you-come-to-me", "refund_notice_hours") == (
+        "flags.booking.wcs-you-come-to-me.refund_notice_hours"
+    )
+    assert flag_name("general-meeting", "late_refund_percent") == (
+        "flags.booking.general-meeting.late_refund_percent"
+    )
+
+
+def test_a_policy_out_of_range_is_refused() -> None:
+    assert RefundPolicy(refund_notice_hours=0, late_refund_percent=100)
+    with pytest.raises(ValueError):
+        RefundPolicy(refund_notice_hours=-1, late_refund_percent=0)
+    with pytest.raises(ValueError):
+        RefundPolicy(refund_notice_hours=24, late_refund_percent=101)
+
+
+def test_a_booking_record_leaves_payment_and_refund_empty_until_they_happen() -> None:
+    from kaianolevine_api.models import Booking
+
+    columns = Booking.__table__.columns
+    for name in (
+        "stripe_price_id",
+        "price_nickname",
+        "amount",
+        "payment_intent_id",
+        "refund_amount",
+        "refund_rule",
+    ):
+        assert columns[name].nullable, name
+    for name in (
+        "owner_id",
+        "type_id",
+        "youcanbookme_booking_id",
+        "starts_at",
+        "status",
+    ):
+        assert not columns[name].nullable, name
+    assert columns["youcanbookme_booking_id"].unique

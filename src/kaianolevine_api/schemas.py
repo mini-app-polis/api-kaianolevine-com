@@ -2647,6 +2647,12 @@ class BookingTypeOut(BaseModel):
     person: str = Field(..., description="The name of whom it is booked with.")
     duration_minutes: int = Field(..., description="How long a booking lasts.")
     time_zone: str = Field(..., description="The person's time zone.")
+    refund_notice_hours: int = Field(
+        ..., description="Hours of notice a cancellation needs for a full refund."
+    )
+    late_refund_percent: int = Field(
+        ..., description="Percent refunded when cancelled with less notice."
+    )
 
 
 class BookingSlot(BaseModel):

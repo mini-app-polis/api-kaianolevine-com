@@ -1,4 +1,5 @@
-"""Unit tests for Discord's /task command: signature, parsing, who may, the reply.
+"""Unit tests for Discord's /task and /song commands: signature, parsing, who
+may, the reply.
 
 The routes are exercised without a database: a bad signature, a PING and a
 refused user are answered before anything is read or written. Filing,
@@ -44,7 +45,9 @@ def _signed(body: dict[str, Any], signer: Ed25519PrivateKey = SIGNER) -> dict[st
     }
 
 
-def _command(user: str = OWNER, channel: str = CHANNEL, text: str = "fix it") -> dict:
+def _command(
+    user: str = OWNER, channel: str = CHANNEL, text: str = "fix it", name: str = "task"
+) -> dict:
     return {
         "id": "9001",
         "type": interactions.APPLICATION_COMMAND,
@@ -52,7 +55,7 @@ def _command(user: str = OWNER, channel: str = CHANNEL, text: str = "fix it") ->
         "channel_id": channel,
         "member": {"user": {"id": user}},
         "data": {
-            "name": "task",
+            "name": name,
             "options": [{"name": "text", "type": 3, "value": text}],
         },
     }
@@ -150,6 +153,16 @@ def test_a_direct_message_names_its_user_at_the_top() -> None:
     assert command is not None and command.user_id == "333"
 
 
+def test_the_song_command_is_read_with_its_name() -> None:
+    command = interactions.read_command(
+        _command(name="song", text=" Golden Hour - JVKE \n")
+    )
+    assert command is not None
+    assert command.name == interactions.SONG_COMMAND
+    assert command.text == "Golden Hour - JVKE"
+    assert command.token == "tok"
+
+
 def test_another_command_or_a_ping_is_not_the_task_command() -> None:
     other = _command()
     other["data"]["name"] = "other"
@@ -199,6 +212,44 @@ def test_a_long_text_is_trimmed_to_the_title_limit_and_kept_whole_in_the_body() 
 def test_the_filed_reply_names_the_task() -> None:
     assert interactions.filed_text("UNK-00001", "Fix it") == "Filed UNK-00001 · Fix it"
     assert interactions.filed_text("UNK-00001", "") == "Filed UNK-00001"
+
+
+# ── /song's reply ───────────────────────────────────────────────────────
+
+
+def test_the_song_reply_names_each_song_and_each_unread_line() -> None:
+    text = interactions.songs_text(
+        [("Golden Hour", "JVKE", "dont"), ("Adorn", "Miguel", "have")],
+        [("a line", "no song found in the line")],
+    )
+    assert text == (
+        "Logged 2:\n"
+        "• Golden Hour – JVKE (dont)\n"
+        "• Adorn – Miguel (have)\n"
+        "Not read 1:\n"
+        "• a line — no song found in the line"
+    )
+
+
+def test_a_reply_with_nothing_logged_says_so() -> None:
+    assert interactions.songs_text([], []) == "Nothing logged."
+    assert interactions.songs_text([], [("x", "no song found in the line")]) == (
+        "Nothing logged.\nNot read 1:\n• x — no song found in the line"
+    )
+
+
+def test_a_long_reply_is_cut_to_one_message_and_counts_what_was_left_out() -> None:
+    songs = [(f"Song number {i}", "Some Artist", "dont") for i in range(200)]
+    text = interactions.songs_text(songs, [("bad", "no song found in the line")])
+    assert len(text) <= interactions.MESSAGE_LIMIT
+    shown = text.count("\n• ")
+    assert text.startswith("Logged 200:")
+    assert text.endswith(f"…and {201 - shown} more left out.")
+
+
+def test_one_very_long_line_is_cut_short() -> None:
+    text = interactions.songs_text([], [("x" * 5000, "no song found in the line")])
+    assert len(text) < 400 and "…" in text
 
 
 # ── editing the reply ───────────────────────────────────────────────────
@@ -255,6 +306,30 @@ def test_anyone_else_is_refused_privately(client: TestClient) -> None:
     body = response.json()
     assert body["type"] == interactions.CHANNEL_MESSAGE
     assert body["data"]["flags"] == interactions.EPHEMERAL
+
+
+def test_anyone_else_is_refused_a_song_privately(client: TestClient) -> None:
+    for body in (
+        _command(user="999", name="song"),
+        _command(channel="999", name="song"),
+    ):
+        response = client.post("/v1/discord/interactions", **_signed(body))
+        assert response.status_code == 200
+        data = response.json()
+        assert data["type"] == interactions.CHANNEL_MESSAGE
+        assert data["data"]["flags"] == interactions.EPHEMERAL
+        assert "log songs" in data["data"]["content"]
+
+
+def test_a_song_with_no_text_logs_nothing(client: TestClient) -> None:
+    response = client.post(
+        "/v1/discord/interactions", **_signed(_command(name="song", text="  "))
+    )
+    data = response.json()
+    assert data["data"] == {
+        "content": "Nothing to log.",
+        "flags": interactions.EPHEMERAL,
+    }
 
 
 def test_with_no_public_key_nothing_is_verified(
