@@ -207,12 +207,15 @@ def _first_open() -> str:
     return dt.datetime.fromtimestamp(first / 1000, tz=dt.UTC).isoformat()
 
 
-def _request(starts_at: str) -> dict:
+def _request(starts_at: str, **extra) -> dict:
+    """A booking; the first type's free option unless ``extra`` says otherwise."""
     return {
         "starts_at": starts_at,
         "name": "Ann Example",
         "email": "ann@example.com",
         "turnstile_token": "token",
+        "option_id": "cash",
+        **extra,
     }
 
 
@@ -236,7 +239,7 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
 
 async def test_a_general_meeting_is_booked(client, youcanbookme, challenge) -> None:
     response = await client.post(
-        BOOK.format("general-meeting"), json=_request(_first_open())
+        BOOK.format("general-meeting"), json=_request(_first_open(), option_id=None)
     )
 
     assert response.status_code == 200, response.text
@@ -333,7 +336,8 @@ async def test_a_booking_is_recorded(
     assert row.youcanbookme_booking_id == "bk_1"
     assert row.starts_at == dt.datetime.fromisoformat(starts_at)
     assert row.status == "booked"
-    assert row.stripe_price_id is None and row.amount is None
+    assert (row.price_nickname, row.amount) == ("Pay in cash", 0)
+    assert row.stripe_price_id is None
     assert row.payment_intent_id is None and row.refund_amount is None
 
 
@@ -392,3 +396,303 @@ async def test_the_owner_changes_the_policy_with_no_deploy(
     await _set(client, "late_refund_percent", "150")
     kind = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]["type"]
     assert (kind["refund_notice_hours"], kind["late_refund_percent"]) == (24, 0)
+
+
+# ── price options (migration 130) ─────────────────────────────────────────
+
+
+async def _prices(client, type_id: str = "wcs-you-come-to-me") -> list[dict]:
+    data = (await client.get(ROUTE.format(type_id))).json()["data"]
+    return data["type"]["prices"]
+
+
+async def test_the_seeded_price_options_are_served(client, youcanbookme) -> None:
+    assert await _prices(client) == [
+        {"id": "regular", "label": "Regular", "amount": 7000, "currency": "usd"},
+        {
+            "id": "discounted",
+            "label": "Discounted rate",
+            "amount": 5000,
+            "currency": "usd",
+        },
+        {"id": "cash", "label": "Pay in cash", "amount": 0, "currency": "usd"},
+    ]
+
+
+async def test_a_type_with_no_price_options_books_free(client, youcanbookme) -> None:
+    assert await _prices(client, "general-meeting") == []
+
+
+async def test_the_owner_changes_the_price_options_with_no_deploy(
+    client, youcanbookme
+) -> None:
+    await _set(
+        client,
+        "prices",
+        json.dumps(
+            [
+                {"id": "regular", "label": "Regular", "amount": 7500},
+                {"id": "regular", "label": "Again", "amount": 1},
+                {"id": "bad", "label": "Negative", "amount": -5},
+                {"label": "No id", "amount": 100},
+                "not an option",
+                {"id": "cash", "label": "Pay in cash", "amount": 0},
+            ]
+        ),
+    )
+    assert [(p["id"], p["amount"]) for p in await _prices(client)] == [
+        ("regular", 7500),
+        ("cash", 0),
+    ]
+
+
+async def test_price_options_that_are_off_or_unreadable_give_none(
+    client, youcanbookme
+) -> None:
+    await _set(client, "prices", "not json")
+    assert await _prices(client) == []
+    await _set(client, "prices", '{"id": "regular"}')
+    assert await _prices(client) == []
+    await _set(
+        client,
+        "prices",
+        '[{"id": "regular", "label": "R", "amount": 1}]',
+        enabled=False,
+    )
+    assert await _prices(client) == []
+
+
+# ── card payment (Stripe stubbed) ─────────────────────────────────────────
+
+PAYMENTS = "/v1/booking/types/{}/payments"
+
+
+class FakeStripe:
+    """Stripe's PaymentIntents as the booking flow uses them, in memory."""
+
+    def __init__(self) -> None:
+        self.intents: dict[str, dict] = {}
+        self.calls: list[str] = []
+        self.fail_capture = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.calls.append(f"{request.method} {path}")
+        assert request.headers["Authorization"].startswith("Basic ")
+        if request.method == "POST" and path == "/v1/payment_intents":
+            form = dict(httpx.QueryParams(request.content.decode()))
+            pid = f"pi_{len(self.intents) + 1}"
+            self.intents[pid] = {
+                "id": pid,
+                "status": "requires_payment_method",
+                "amount": int(form["amount"]),
+                "currency": form["currency"],
+                "capture_method": form["capture_method"],
+                "client_secret": f"{pid}_secret_x",
+                "metadata": {
+                    k[len("metadata[") : -1]: v
+                    for k, v in form.items()
+                    if k.startswith("metadata[")
+                },
+            }
+            return httpx.Response(200, json=self.intents[pid])
+        pid = path.split("/")[3]
+        intent = self.intents.get(pid)
+        if intent is None:
+            return httpx.Response(404, json={"error": {}})
+        if path.endswith("/capture"):
+            if self.fail_capture:
+                return httpx.Response(402, json={"error": {}})
+            intent["status"] = "succeeded"
+        elif path.endswith("/cancel"):
+            intent["status"] = "canceled"
+        return httpx.Response(200, json=intent)
+
+    def confirm_card(self, pid: str) -> None:
+        """What Stripe.js does in the browser: the card is authorized."""
+        self.intents[pid]["status"] = "requires_capture"
+
+
+@pytest.fixture
+def stripe(monkeypatch):
+    from kaianolevine_api.services.stripe_payments import StripePayments
+
+    fake = FakeStripe()
+    payments = StripePayments("rk_test_x", transport=httpx.MockTransport(fake))
+    monkeypatch.setattr(booking_router, "get_stripe", lambda: payments)
+    return fake
+
+
+async def _pay(client, stripe, starts_at: str, option_id: str = "regular") -> str:
+    response = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": option_id, "starts_at": starts_at},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["client_secret"].startswith(data["payment_intent_id"])
+    stripe.confirm_card(data["payment_intent_id"])
+    return data["payment_intent_id"]
+
+
+async def test_a_payment_is_opened_for_the_options_amount_and_held(
+    client, stripe
+) -> None:
+    starts_at = _first_open()
+    response = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "discounted", "starts_at": starts_at},
+    )
+
+    data = response.json()["data"]
+    intent = stripe.intents[data["payment_intent_id"]]
+    assert (data["amount"], data["currency"]) == (5000, "usd")
+    assert intent["capture_method"] == "manual"
+    assert intent["metadata"] == {
+        "source": "api-kaianolevine-com",
+        "booking_type": "wcs-you-come-to-me",
+        "option_id": "discounted",
+        "option_label": "Discounted rate",
+        "starts_at": dt.datetime.fromisoformat(starts_at).isoformat(),
+    }
+
+
+async def test_a_payment_is_refused_for_a_free_or_unknown_option(
+    client, stripe
+) -> None:
+    free = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "cash", "starts_at": _first_open()},
+    )
+    unknown = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "gold", "starts_at": _first_open()},
+    )
+    assert free.json()["error"]["code"] == "no_payment_needed"
+    assert unknown.status_code == 422
+    assert stripe.calls == []
+
+
+async def test_a_paid_booking_is_captured_once_booked_and_recorded(
+    client, youcanbookme, challenge, stripe, db_session
+) -> None:
+    starts_at = _first_open()
+    pid = await _pay(client, stripe, starts_at)
+
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+
+    assert response.status_code == 200, response.text
+    assert stripe.intents[pid]["status"] == "succeeded"
+    (row,) = await _bookings(db_session)
+    assert (row.price_nickname, row.amount, row.payment_intent_id, row.status) == (
+        "Regular",
+        7000,
+        pid,
+        "paid",
+    )
+
+
+async def test_a_free_option_books_with_no_payment(
+    client, youcanbookme, challenge, stripe, db_session
+) -> None:
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(_first_open())
+    )
+
+    assert response.status_code == 200, response.text
+    assert stripe.calls == []
+    (row,) = await _bookings(db_session)
+    assert (row.price_nickname, row.amount, row.status) == ("Pay in cash", 0, "booked")
+
+
+async def test_a_taken_time_releases_the_payment_and_charges_nothing(
+    client, youcanbookme, challenge, stripe, db_session
+) -> None:
+    starts_at = _first_open()
+    pid = await _pay(client, stripe, starts_at)
+    youcanbookme["confirm"] = 409
+
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "slot_taken"
+    assert stripe.intents[pid]["status"] == "canceled"
+    assert await _bookings(db_session) == []
+
+
+async def test_a_time_not_open_releases_the_payment(
+    client, youcanbookme, challenge, stripe
+) -> None:
+    starts_at = "2026-12-16T03:15:00+00:00"
+    pid = await _pay(client, stripe, starts_at)
+
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+
+    assert response.status_code == 409
+    assert stripe.intents[pid]["status"] == "canceled"
+
+
+async def test_a_paid_option_needs_a_payment_authorized_for_this_booking(
+    client, youcanbookme, challenge, stripe, db_session
+) -> None:
+    starts_at = _first_open()
+    missing = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(starts_at, option_id="regular")
+    )
+    pid = await _pay(client, stripe, starts_at, option_id="discounted")
+    other_option = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+    stripe.intents[pid]["status"] = "requires_payment_method"
+    not_authorized = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="discounted", payment_intent_id=pid),
+    )
+    no_option = await client.post(
+        BOOK.format("wcs-you-come-to-me"), json=_request(starts_at, option_id=None)
+    )
+
+    assert [r.status_code for r in (missing, other_option, not_authorized)] == [
+        402,
+        402,
+        402,
+    ]
+    assert no_option.status_code == 422
+    assert youcanbookme["bookings"] == []
+    assert await _bookings(db_session) == []
+
+
+async def test_a_capture_that_fails_keeps_the_booking(
+    client, youcanbookme, challenge, stripe, db_session
+) -> None:
+    starts_at = _first_open()
+    pid = await _pay(client, stripe, starts_at)
+    stripe.fail_capture = True
+
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+
+    assert response.status_code == 200
+    (row,) = await _bookings(db_session)
+    assert (row.payment_intent_id, row.status) == (pid, "booked")
+
+
+async def test_payment_needs_stripe_set_up(client, youcanbookme, monkeypatch) -> None:
+    monkeypatch.setattr(booking_router, "get_stripe", lambda: None)
+    response = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "regular", "starts_at": _first_open()},
+    )
+    assert response.status_code == 503

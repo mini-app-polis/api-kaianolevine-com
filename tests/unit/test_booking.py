@@ -14,6 +14,7 @@ from kaianolevine_api.services.booking import (
     BookingConfig,
     BookingRules,
     BookingType,
+    PriceOption,
     RefundPolicy,
     flag_name,
     load_config,
@@ -306,3 +307,19 @@ def test_a_booking_record_leaves_payment_and_refund_empty_until_they_happen() ->
     ):
         assert not columns[name].nullable, name
     assert columns["youcanbookme_booking_id"].unique
+
+
+def test_a_price_option_is_a_slug_a_label_and_a_whole_amount() -> None:
+    option = PriceOption(id="regular", label="Regular", amount=7000)
+    assert option.currency == "usd"
+    assert flag_name("wcs-you-come-to-me", "prices") == (
+        "flags.booking.wcs-you-come-to-me.prices"
+    )
+    for bad in (
+        {"id": "Regular", "label": "x", "amount": 1},
+        {"id": "regular", "label": "", "amount": 1},
+        {"id": "regular", "label": "x", "amount": -1},
+        {"id": "regular", "label": "x", "amount": 12.5},
+    ):
+        with pytest.raises(ValueError):
+            PriceOption(**bad)

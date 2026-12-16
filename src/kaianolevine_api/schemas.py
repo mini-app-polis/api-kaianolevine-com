@@ -2639,6 +2639,15 @@ class DiscoverySkip(BaseModel):
 # --- Booking (VN-7) ---------------------------------------------------------
 
 
+class BookingPriceOut(BaseModel):
+    """One price a visitor can choose when booking."""
+
+    id: str = Field(..., description="The option's id, sent back when booking.")
+    label: str = Field(..., description="What the option is called on the form.")
+    amount: int = Field(..., description="In the currency's smallest unit (cents).")
+    currency: str = Field(..., description="ISO currency code, lower case.")
+
+
 class BookingTypeOut(BaseModel):
     """What a booking flow shows of one booking type: its person's name and
     nothing of anyone else."""
@@ -2653,6 +2662,10 @@ class BookingTypeOut(BaseModel):
     )
     late_refund_percent: int = Field(
         ..., description="Percent refunded when cancelled with less notice."
+    )
+    prices: list[BookingPriceOut] = Field(
+        default_factory=list,
+        description="The options to choose from; none means it books free.",
     )
 
 
@@ -2746,6 +2759,34 @@ class BookingRequest(BaseModel):
     turnstile_token: str = Field(
         ..., min_length=1, description="The Cloudflare Turnstile challenge's token."
     )
+    option_id: str | None = Field(
+        default=None,
+        max_length=40,
+        description="The price option chosen; required when the type has options.",
+    )
+    payment_intent_id: str | None = Field(
+        default=None,
+        pattern=r"^pi_[A-Za-z0-9]+$",
+        description="The authorized payment, for an option that costs something.",
+    )
+
+
+class BookingPaymentStart(BaseModel):
+    """A visitor about to pay for a booking: the option and the time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    option_id: str = Field(..., min_length=1, max_length=40)
+    starts_at: dt.datetime = Field(..., description="The open time chosen.")
+
+
+class BookingPaymentStarted(BaseModel):
+    """A payment opened for the browser to authorize the card on."""
+
+    payment_intent_id: str = Field(..., description="Sent back when booking.")
+    client_secret: str = Field(..., description="For Stripe.js; never stored.")
+    amount: int = Field(..., description="In the currency's smallest unit.")
+    currency: str = Field(..., description="ISO currency code, lower case.")
 
 
 class BookingConfirmed(BaseModel):
