@@ -65,6 +65,12 @@ class Settings(BaseSettings):
     # production), public by design: the booking flow's browser needs it to
     # show the card field, and gets it with the payment it opens.
     STRIPE_BOOKING_PUBLISHABLE_KEY: str | None = None
+    # Shared secret YouCanBookMe's cancellation webhooks send in
+    # X-Booking-Webhook-Secret (POST /v1/webhooks/youcanbookme/cancellations).
+    # Unset means every delivery is refused. The _PREVIOUS slot is accepted
+    # beside it while a rotation overlaps.
+    YOUCANBOOKME_WEBHOOK_SECRET: str | None = None
+    YOUCANBOOKME_WEBHOOK_SECRET_PREVIOUS: str | None = None
 
     # Discord notifications (GitHub CI failures + the /notify route).
     # The fallback webhook, and the destination for any channel whose own

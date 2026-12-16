@@ -52,10 +52,18 @@ DEFAULT_LATE_REFUND_PERCENT = 0
 #: The currency every price option is in.
 CURRENCY = "usd"
 
-#: A booking's status once YouCanBookMe has confirmed it, and once its
-#: payment has been captured too.
+#: A booking's status once YouCanBookMe has confirmed it, once its payment
+#: has been captured too, and once it has been cancelled, with or without a
+#: refund.
 BOOKED = "booked"
 PAID = "paid"
+CANCELLED = "cancelled"
+REFUNDED = "refunded"
+
+#: The rule that decided a cancellation's refund.
+FULL = "full"
+LATE = "late"
+NONE = "none"
 
 TYPES_PATH = (
     Path(__file__).resolve().parent.parent / "config_data" / "booking_types.yaml"
@@ -306,6 +314,26 @@ async def record_booking(
     session.add(row)
     await session.commit()
     return row
+
+
+def refund_for(
+    *,
+    amount: int,
+    starts_at: dt.datetime,
+    cancelled_at: dt.datetime,
+    policy: RefundPolicy,
+) -> tuple[str, int]:
+    """The rule and the amount a cancellation refunds of a booking paid
+    ``amount``: all of it with at least the policy's notice before the start,
+    otherwise its late percentage, rounded down to the cent. Nothing paid,
+    nothing refunded."""
+    if amount <= 0:
+        return NONE, 0
+    notice = starts_at - cancelled_at
+    if notice >= dt.timedelta(hours=policy.refund_notice_hours):
+        return FULL, amount
+    late = amount * policy.late_refund_percent // 100
+    return (LATE, late) if late > 0 else (NONE, 0)
 
 
 def _commitments(

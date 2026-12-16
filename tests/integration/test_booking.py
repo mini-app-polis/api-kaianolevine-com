@@ -474,6 +474,8 @@ class FakeStripe:
         self.intents: dict[str, dict] = {}
         self.calls: list[str] = []
         self.fail_capture = False
+        self.fail_refund = False
+        self.refunds: list[tuple[str, int, str]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -496,6 +498,18 @@ class FakeStripe:
                 },
             }
             return httpx.Response(200, json=self.intents[pid])
+        if request.method == "POST" and path == "/v1/refunds":
+            form = dict(httpx.QueryParams(request.content.decode()))
+            if self.fail_refund:
+                return httpx.Response(500, json={"error": {"message": "down"}})
+            self.refunds.append(
+                (
+                    form["payment_intent"],
+                    int(form["amount"]),
+                    request.headers["Idempotency-Key"],
+                )
+            )
+            return httpx.Response(200, json={"id": f"re_{len(self.refunds)}"})
         pid = path.split("/")[3]
         intent = self.intents.get(pid)
         if intent is None:
@@ -706,3 +720,185 @@ async def test_payment_needs_stripe_set_up(
     )
     assert [no_publishable_key.status_code, no_key.status_code] == [503, 503]
     assert stripe.calls == []
+
+
+# ── refunds on cancellation (YouCanBookMe's webhook) ──────────────────────
+
+CANCEL = "/v1/webhooks/youcanbookme/cancellations"
+HOOK_SECRET = "hook-secret"
+
+
+@pytest.fixture
+def hook(monkeypatch):
+    from kaianolevine_api.config import get_settings
+
+    monkeypatch.setenv("YOUCANBOOKME_WEBHOOK_SECRET", HOOK_SECRET)
+    monkeypatch.setenv("YOUCANBOOKME_WEBHOOK_SECRET_PREVIOUS", "old-secret")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+async def _booked(
+    db_session,
+    *,
+    hours_ahead: float,
+    amount: int = 7000,
+    paid: bool = True,
+    ref: str = "bk_9",
+) -> Booking:
+    row = Booking(
+        owner_id="kaiano",
+        type_id="wcs-you-come-to-me",
+        youcanbookme_booking_id=ref,
+        starts_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours_ahead),
+        price_nickname="Regular" if amount else "Pay in cash",
+        amount=amount,
+        payment_intent_id="pi_paid" if paid else None,
+        status="paid" if paid else "booked",
+    )
+    db_session.add(row)
+    await db_session.commit()
+    return row
+
+
+async def _cancel(client, booking_id: str = "bk_9", secret: str = HOOK_SECRET):
+    return await client.post(
+        CANCEL,
+        json={"booking_id": booking_id},
+        headers={"X-Booking-Webhook-Secret": secret},
+    )
+
+
+async def _refund_fields(db_session, ref: str = "bk_9") -> tuple:
+    db_session.expire_all()
+    row = (
+        await db_session.execute(
+            select(Booking).where(Booking.youcanbookme_booking_id == ref)
+        )
+    ).scalar_one()
+    return row.refund_rule, row.refund_amount, row.status
+
+
+async def test_a_cancellation_with_enough_notice_is_refunded_in_full(
+    client, stripe, hook, db_session
+) -> None:
+    row = await _booked(db_session, hours_ahead=48)
+
+    response = await _cancel(client)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "booking_id": "bk_9",
+        "outcome": "handled",
+        "rule": "full",
+        "refund_amount": 7000,
+    }
+    assert stripe.refunds == [("pi_paid", 7000, f"booking-{row.id}-refund")]
+    assert await _refund_fields(db_session) == ("full", 7000, "refunded")
+
+
+async def test_a_late_cancellation_refunds_the_late_percentage(
+    client, stripe, hook, db_session
+) -> None:
+    await _set(client, "late_refund_percent", "50")
+    await _booked(db_session, hours_ahead=2)
+
+    await _cancel(client)
+
+    assert [r[1] for r in stripe.refunds] == [3500]
+    assert await _refund_fields(db_session) == ("late", 3500, "refunded")
+
+
+async def test_a_late_cancellation_under_the_seeded_policy_refunds_nothing(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=2)
+
+    response = await _cancel(client)
+
+    assert response.json()["data"]["rule"] == "none"
+    assert stripe.refunds == []
+    assert await _refund_fields(db_session) == ("none", 0, "cancelled")
+
+
+async def test_a_cash_booking_is_cancelled_with_no_stripe_call(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=48, amount=0, paid=False)
+
+    await _cancel(client)
+
+    assert stripe.calls == []
+    assert await _refund_fields(db_session) == ("none", 0, "cancelled")
+
+
+async def test_a_repeated_delivery_refunds_once(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=48)
+
+    await _cancel(client)
+    again = await _cancel(client)
+
+    assert again.json()["data"]["outcome"] == "already"
+    assert len(stripe.refunds) == 1
+
+
+async def test_a_wrong_or_missing_secret_refunds_nothing(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=48)
+
+    wrong = await _cancel(client, secret="nope")
+    missing = await client.post(CANCEL, json={"booking_id": "bk_9"})
+
+    assert [wrong.status_code, missing.status_code] == [401, 401]
+    assert stripe.refunds == []
+    assert await _refund_fields(db_session) == (None, None, "paid")
+
+
+async def test_the_previous_secret_is_accepted_during_a_rotation(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=48)
+    response = await _cancel(client, secret="old-secret")
+    assert response.status_code == 200
+
+
+async def test_no_secret_configured_refuses_every_delivery(
+    client, stripe, monkeypatch, db_session
+) -> None:
+    from kaianolevine_api.config import get_settings
+
+    monkeypatch.setenv("YOUCANBOOKME_WEBHOOK_SECRET", "")
+    get_settings.cache_clear()
+    try:
+        response = await _cancel(client, secret="")
+    finally:
+        get_settings.cache_clear()
+    assert response.status_code == 500
+    assert stripe.refunds == []
+
+
+async def test_a_booking_not_made_here_is_acknowledged_and_left_alone(
+    client, stripe, hook
+) -> None:
+    response = await _cancel(client, booking_id="bk_elsewhere")
+    assert response.json()["data"]["outcome"] == "unknown"
+    assert stripe.calls == []
+
+
+async def test_a_refund_stripe_refuses_records_nothing_and_can_be_retried(
+    client, stripe, hook, db_session
+) -> None:
+    await _booked(db_session, hours_ahead=48)
+    stripe.fail_refund = True
+
+    failed = await _cancel(client)
+    stripe.fail_refund = False
+    retried = await _cancel(client)
+
+    assert failed.status_code == 502
+    assert retried.json()["data"]["outcome"] == "handled"
+    assert await _refund_fields(db_session) == ("full", 7000, "refunded")
