@@ -30,7 +30,7 @@ TIMEOUT = httpx.Timeout(20.0)
 SOURCE = "api-kaianolevine-com"
 
 #: A PaymentIntent whose card is authorized and waiting to be captured.
-AUTHORIZED = "requires_capture"
+HELD = "requires_capture"
 
 
 class StripeError(Exception):
@@ -51,6 +51,17 @@ class Intent:
     currency: str
     metadata: dict[str, str]
     client_secret: str | None = None
+
+
+def _reason(response: httpx.Response) -> str:
+    """Stripe's own explanation of a refusal (its error type, code and
+    message, which name a missing permission but never a key), cut short."""
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, AttributeError):
+        return ""
+    parts = [str(error[k]) for k in ("type", "code", "message") if error.get(k)]
+    return f" ({'; '.join(parts)[:300]})" if parts else ""
 
 
 def _intent(body: dict[str, Any]) -> Intent:
@@ -93,7 +104,8 @@ class StripePayments:
                 raise StripeError(f"{method} {path}: {type(exc).__name__}") from None
         if response.status_code >= 400:
             raise StripeError(
-                f"{method} {path}: HTTP {response.status_code}", response.status_code
+                f"{method} {path}: HTTP {response.status_code}{_reason(response)}",
+                response.status_code,
             )
         try:
             body = response.json()
@@ -103,7 +115,7 @@ class StripePayments:
             raise StripeError(f"{method} {path}: unexpected answer")
         return body
 
-    async def authorize(
+    async def hold(
         self, *, amount: int, currency: str, metadata: dict[str, str]
     ) -> Intent:
         """Open a manual-capture PaymentIntent the browser confirms the card on."""

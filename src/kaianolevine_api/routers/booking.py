@@ -56,7 +56,7 @@ from ..schemas import (
 )
 from ..services import booking as svc
 from ..services.stripe_payments import (
-    AUTHORIZED,
+    HELD,
     SOURCE,
     Intent,
     StripeError,
@@ -193,7 +193,7 @@ async def start_payment(
     if stripe is None:
         raise api_error(503, "booking_unavailable", "Payment is not set up")
     try:
-        intent = await stripe.authorize(
+        intent = await stripe.hold(
             amount=option.amount,
             currency=option.currency,
             metadata=_metadata(type_id, option, payload.starts_at),
@@ -212,7 +212,7 @@ async def start_payment(
     return success_envelope(data, count=1, total=1)
 
 
-async def _authorized(
+async def _held_for(
     stripe: StripePayments,
     intent_id: str,
     type_id: str,
@@ -228,7 +228,7 @@ async def _authorized(
     expected = _metadata(type_id, option, starts_at)
     matches = all(intent.metadata.get(k) == v for k, v in expected.items())
     if (
-        intent.status != AUTHORIZED
+        intent.status != HELD
         or intent.amount != option.amount
         or intent.currency != option.currency
         or not matches
@@ -304,7 +304,7 @@ async def book(
             raise api_error(
                 402, "payment_not_authorized", "This option is paid by card first"
             )
-        intent = await _authorized(
+        intent = await _held_for(
             stripe, payload.payment_intent_id, type_id, option, starts_at
         )
     try:

@@ -32,7 +32,7 @@ async def test_a_payment_is_opened_for_manual_capture_with_its_metadata() -> Non
             },
         )
 
-    intent = await _client(handler).authorize(
+    intent = await _client(handler).hold(
         amount=7000, currency="usd", metadata={"booking_type": "t", "option_id": "o"}
     )
 
@@ -85,6 +85,23 @@ async def test_a_refusal_or_odd_answer_is_a_stripe_error(answer) -> None:
     assert "rk_test_secret" not in str(caught.value)
 
 
+async def test_a_refusal_says_why_in_stripes_words() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": "The provided key does not have the required permissions",
+                }
+            },
+        )
+
+    with pytest.raises(StripeError, match="required permissions") as caught:
+        await _client(refuse).get("pi_1")
+    assert caught.value.status == 403
+
+
 async def test_stripe_unreachable_is_a_stripe_error_without_the_key() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down")
@@ -105,7 +122,7 @@ async def test_a_real_test_mode_payment_is_authorized_then_captured() -> None:
     """The success path against Stripe itself, once: open, authorize with
     Stripe's test card (as Stripe.js would), capture."""
     stripe = StripePayments(TEST_KEY)
-    intent = await stripe.authorize(
+    intent = await stripe.hold(
         amount=100,
         currency="usd",
         metadata={"source": "api-kaianolevine-com", "booking_type": "test"},

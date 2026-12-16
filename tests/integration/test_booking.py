@@ -508,7 +508,7 @@ class FakeStripe:
             intent["status"] = "canceled"
         return httpx.Response(200, json=intent)
 
-    def authorize(self, pid: str) -> None:
+    def confirm_card(self, pid: str) -> None:
         """What Stripe.js does in the browser: the card is authorized."""
         self.intents[pid]["status"] = "requires_capture"
 
@@ -531,7 +531,7 @@ async def _pay(client, stripe, starts_at: str, option_id: str = "regular") -> st
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["client_secret"].startswith(data["payment_intent_id"])
-    stripe.authorize(data["payment_intent_id"])
+    stripe.confirm_card(data["payment_intent_id"])
     return data["payment_intent_id"]
 
 
