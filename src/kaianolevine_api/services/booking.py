@@ -108,6 +108,17 @@ class BookingType(BaseModel):
     form: BookingForm = Field(
         default_factory=BookingForm, description="The page's question codes."
     )
+    youcanbookme_appointment_type: str | None = Field(
+        default=None,
+        min_length=1,
+        description="For a page with appointment types, the one this type books.",
+    )
+    address_location: str | None = Field(
+        default=None,
+        pattern=r"^loc_[A-Za-z0-9-]+$",
+        description="For a page where the booker gives an address, the page's"
+        " location id the address answers; the flow then asks for it.",
+    )
 
 
 class BookingRules(BaseModel):
@@ -246,10 +257,19 @@ async def refund_policy(session: AsyncSession, type_id: str) -> RefundPolicy:
 class PriceOption(BaseModel):
     """One price a visitor can choose for a booking type."""
 
-    id: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=40)
-    label: str = Field(..., min_length=1, max_length=80)
+    id: str = Field(
+        ...,
+        pattern=r"^[a-z0-9][a-z0-9-]*$",
+        max_length=40,
+        description="The option's slug, sent back when booking.",
+    )
+    label: str = Field(
+        ..., min_length=1, max_length=80, description="What the flow shows for it."
+    )
     amount: int = Field(..., ge=0, le=1_000_000, description="In cents.")
-    currency: str = Field(default=CURRENCY)
+    currency: str = Field(
+        default=CURRENCY, description="ISO currency code, lower case."
+    )
 
 
 async def price_options(session: AsyncSession, type_id: str) -> list[PriceOption]:

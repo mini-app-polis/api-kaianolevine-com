@@ -121,14 +121,22 @@ def _option(options: list[svc.PriceOption], option_id: str | None) -> svc.PriceO
     return option
 
 
-async def _open_times(client: YouCanBookMe, subdomain: str) -> list[Slot]:
+async def _open_times(client: YouCanBookMe, kind: svc.BookingType) -> list[Slot]:
+    key = _cache_key(kind)
     now = time.monotonic()
-    held = _cache.get(subdomain)
+    held = _cache.get(key)
     if held is not None and now - held[0] < CACHE_SECONDS:
         return held[1]
-    slots = await client.open_times(subdomain)
-    _cache[subdomain] = (now, slots)
+    slots = await client.open_times(
+        kind.youcanbookme_subdomain, appointment_type=kind.youcanbookme_appointment_type
+    )
+    _cache[key] = (now, slots)
     return slots
+
+
+def _cache_key(kind: svc.BookingType) -> str:
+    """Open times differ by page and, on a page with them, appointment type."""
+    return f"{kind.youcanbookme_subdomain}/{kind.youcanbookme_appointment_type or ''}"
 
 
 @router.get(
@@ -155,7 +163,7 @@ async def booking_availability(
     policy = await svc.refund_policy(session, type_id)
     prices = await svc.price_options(session, type_id)
     try:
-        slots = await _open_times(get_youcanbookme(), kind.youcanbookme_subdomain)
+        slots = await _open_times(get_youcanbookme(), kind)
     except YouCanBookMeError as exc:
         _log.warning("%s YouCanBookMe availability: %s", LOG_FAILURE, exc)
         raise api_error(
@@ -172,6 +180,7 @@ async def booking_availability(
             refund_notice_hours=policy.refund_notice_hours,
             late_refund_percent=policy.late_refund_percent,
             prices=[BookingPriceOut(**p.model_dump()) for p in prices],
+            asks_address=kind.address_location is not None,
         ),
         slots=[
             BookingSlot(starts_at=s.starts_at, ends_at=s.starts_at + duration)
@@ -311,6 +320,9 @@ async def book(
     starts_at = payload.starts_at
     if starts_at.tzinfo is None:
         raise api_error(422, "invalid_time", "starts_at needs a time zone")
+    address = (payload.address or "").strip()
+    if kind.address_location is not None and not address:
+        raise api_error(422, "address_required", "Say where the lesson is")
     options = await svc.price_options(session, type_id)
     option = _option(options, payload.option_id) if options else None
     stripe: StripePayments | None = None
@@ -327,7 +339,10 @@ async def book(
             stripe, payload.payment_intent_id, type_id, option, starts_at
         )
     try:
-        open_now = await client.open_times(kind.youcanbookme_subdomain)
+        open_now = await client.open_times(
+            kind.youcanbookme_subdomain,
+            appointment_type=kind.youcanbookme_appointment_type,
+        )
         offered = {s.starts_at for s in svc.offered(open_now, rules, zone)}
         if starts_at not in offered:
             raise api_error(409, "slot_taken", "That time is not open")
@@ -339,6 +354,12 @@ async def book(
                 {"id": kind.form.name, "value": payload.name.strip()},
                 {"id": kind.form.email, "value": payload.email.strip()},
             ],
+            appointment_type=kind.youcanbookme_appointment_type,
+            location=(
+                {"id": kind.address_location, "value": address}
+                if kind.address_location is not None
+                else None
+            ),
         )
     except SlotTaken as exc:
         await _release(stripe, intent)
@@ -353,7 +374,7 @@ async def book(
         await _release(stripe, intent)
         raise
     finally:
-        _cache.pop(kind.youcanbookme_subdomain, None)
+        _cache.pop(_cache_key(kind), None)
     paid = False
     if stripe is not None and intent is not None:
         try:

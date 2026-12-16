@@ -11,6 +11,11 @@
 # around other commitments are the owner's to change at any time, so they
 # are feature flags, not here: flags.booking.<type>.duration_minutes and
 # flags.booking.<type>.buffer_minutes (migration 127).
+#
+# youcanbookme_appointment_type: on a page with appointment types, the one
+# the type books (its id in the page's settings). address_location: on a
+# page where the booker says where to meet, the page's location id their
+# address answers; the booking flow then asks for an address.
 
 people:
   kaiano:
@@ -22,6 +27,24 @@ types:
     person: kaiano
     title: "WCS lesson: you come to me"
     youcanbookme_subdomain: kaiano-wcs-youcometome
+
+  wcs-i-come-to-you:
+    person: kaiano
+    title: "WCS lesson: I come to you"
+    youcanbookme_subdomain: kaiano-wcs-icometoyou
+    address_location: loc_f1f3d52c-0e00-42be-9ca3-872e9636ac55
+
+  wcs-swingesota:
+    person: kaiano
+    title: "WCS lesson at SWINGesota: 50 minutes"
+    youcanbookme_subdomain: kaiano-wcs-swingesota
+    youcanbookme_appointment_type: jsid7743571
+
+  wcs-swingesota-25:
+    person: kaiano
+    title: "WCS lesson at SWINGesota: 25 minutes"
+    youcanbookme_subdomain: kaiano-wcs-swingesota
+    youcanbookme_appointment_type: jsid9951942
 
   general-meeting:
     person: kaiano
