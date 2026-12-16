@@ -1,3 +1,16 @@
+# [2.114.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.113.0...v2.114.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.22.0 ([c595fb2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c595fb239443d6c3d04cc1210de2db5309c9ed5c))
+* **deps:** bump miniapppolis-common-utils to 9.23.0 ([f2c94cd](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f2c94cde9895a0fa927acb58beb09500fb2d959a))
+
+
+### Features
+
+* store each set's Spotify playlist, start time and SwingStation link ([ffb72b1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/ffb72b173d97160fd841888db141428093ab66a9))
+
 # [2.113.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.112.0...v2.113.0) (2026-12-16)
 
 
