@@ -378,7 +378,7 @@ async def test_a_refused_booking_records_nothing(
 
 
 async def test_the_seeded_policy_is_served_for_every_type(client, youcanbookme) -> None:
-    for type_id in ("wcs-you-come-to-me", "general-meeting"):
+    for type_id in ("wcs-you-come-to-me", "general-meeting", "wcs-convention"):
         kind = (await client.get(ROUTE.format(type_id))).json()["data"]["type"]
         assert kind["refund_notice_hours"] == 24
         assert kind["late_refund_percent"] == 0
@@ -417,6 +417,14 @@ async def test_the_seeded_price_options_are_served(client, youcanbookme) -> None
         },
         {"id": "cash", "label": "Pay in cash", "amount": 0, "currency": "usd"},
     ]
+
+
+async def test_the_convention_type_is_seeded_like_the_first(
+    client, youcanbookme
+) -> None:
+    kind = (await client.get(ROUTE.format("wcs-convention"))).json()["data"]["type"]
+    assert kind["duration_minutes"] == 60
+    assert await _prices(client, "wcs-convention") == await _prices(client)
 
 
 async def test_a_type_with_no_price_options_books_free(client, youcanbookme) -> None:

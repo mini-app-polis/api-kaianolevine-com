@@ -169,6 +169,13 @@ def test_the_booking_types_in_this_deploy_are_valid() -> None:
     assert config.people[kind.person].time_zone == "America/Chicago"
 
 
+def test_the_convention_type_is_its_own_page() -> None:
+    config = load_config()
+    kind = config.types["wcs-convention"]
+    assert kind.youcanbookme_subdomain == "kaiano-wcs-convention"
+    assert kind.person == "kaiano"
+
+
 def test_the_general_meeting_type_is_its_own_page() -> None:
     config = load_config()
     kind = config.types["general-meeting"]

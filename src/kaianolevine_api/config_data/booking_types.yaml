@@ -27,3 +27,8 @@ types:
     person: kaiano
     title: General meeting
     youcanbookme_subdomain: kaiano-general-meeting
+
+  wcs-convention:
+    person: kaiano
+    title: "WCS lesson: at a weekend convention"
+    youcanbookme_subdomain: kaiano-wcs-convention
