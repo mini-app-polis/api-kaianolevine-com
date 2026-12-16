@@ -1,3 +1,12 @@
+# [2.119.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.118.0...v2.119.0) (2026-12-16)
+
+
+### Features
+
+* **booking:** add general-meeting booking type ([f8f78d2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f8f78d28dd30811f350ddbc850b6b14ddfebc32b))
+* **booking:** record each booking and serve the cancellation policy from flags ([fe93290](https://github.com/mini-app-polis/api-kaianolevine-com/commit/fe932904ec902cb7d74093a16e448c1f0a64d2e5))
+* **discord:** add a /song command that logs song sightings from text ([da0b959](https://github.com/mini-app-polis/api-kaianolevine-com/commit/da0b959e534482ce66097c7ead6cda9007c61c6f))
+
 # [2.118.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.117.0...v2.118.0) (2026-12-16)
 
 
