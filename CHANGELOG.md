@@ -1,3 +1,11 @@
+## [2.127.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.127.0...v2.127.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* count top tracks and top artists from the plays in sets, not the stored catalog counter ([5bf1de9](https://github.com/mini-app-polis/api-kaianolevine-com/commit/5bf1de9d01ea82df3997292dbdd9513959d39fce))
+* **deps:** bump miniapppolis-common-utils to 9.25.1 ([75644ca](https://github.com/mini-app-polis/api-kaianolevine-com/commit/75644ca502a45ed64f2f9615e4e935796218a8f5))
+
 # [2.127.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.126.0...v2.127.0) (2026-12-17)
 
 
