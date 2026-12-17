@@ -174,6 +174,49 @@ async def test_stats_top_tracks(client) -> None:
     assert tt["data"][0]["play_count"] == 2
 
 
+async def test_top_artists_counts_an_artists_spellings_as_one(client) -> None:
+    await client.post(
+        "/v1/ingest",
+        json=_ingest_payload(
+            "2026-03-08",
+            "2026-03-08 MADjam.csv",
+            [
+                _one_track("Song A", "Artist X", 121.0),
+                {**_one_track("Song B", "ARTIST X", 124.0), "play_order": 2},
+                {**_one_track("Song C", "Artist Y", 124.0), "play_order": 3},
+            ],
+        ),
+    )
+
+    ta = (await client.get("/v1/stats/top-artists")).json()
+    assert ta["meta"]["total"] == 2
+    assert ta["data"][0]["play_count"] == 2
+    assert ta["data"][0]["artist"].lower() == "artist x"
+
+
+async def test_top_tracks_counts_plays_not_the_stored_counter(
+    client, db_session
+) -> None:
+    for date in ("2025-05-01", "2026-03-08"):
+        await client.post(
+            "/v1/ingest",
+            json=_ingest_payload(
+                date, f"{date} MADjam.csv", [_one_track("Song A", "Artist X", 120.0)]
+            ),
+        )
+    from sqlalchemy import text
+
+    # The stored counter has drifted, as it does when a play is moved or
+    # removed by hand; the plays have not.
+    await db_session.execute(text("UPDATE track_catalog SET play_count = 50"))
+    await db_session.commit()
+
+    top = (await client.get("/v1/stats/top-tracks")).json()["data"]
+    collection = (await client.get("/v1/stats/collection")).json()["data"]
+    assert top[0]["play_count"] == 2
+    assert top[0]["play_count"] == collection[0]["play_count"]
+
+
 async def test_stats_overview_method_not_allowed(client) -> None:
     method_not_allowed = await client.post("/v1/stats/overview", json={})
     assert method_not_allowed.status_code == 405

@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy import Integer, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from ..database import get_db_session
 from ..models import Set as DbSet
@@ -137,7 +138,8 @@ async def stats_by_year(
     "/stats/top-artists",
     response_model=Envelope[list[StatsTopArtistItem]],
     summary="Top artists",
-    description="Most played artists ranked by play count."
+    description="Most played artists ranked by play count, counted from the "
+    "plays in sets. An artist's spellings that normalize alike are one artist."
     " Intentionally public: aggregate reads backing the website.",
 )
 async def stats_top_artists(
@@ -145,12 +147,19 @@ async def stats_top_artists(
 ) -> Envelope[list[StatsTopArtistItem]]:
     """Return most-played artists for the authenticated owner."""
 
+    # Each play counts under its song's artist, so an artist's plays across
+    # every catalog entry and spelling of the name are one count.
+    songs = song_ids()
+    song = aliased(DbCatalog)
     rows = (
         await session.execute(
-            select(DbTrack.artist, func.count(DbTrack.id))
-            .where(counted)
-            .group_by(DbTrack.artist)
-            .order_by(func.count(DbTrack.id).desc())
+            select(func.min(song.artist), func.count(DbTrack.id))
+            .select_from(DbTrack)
+            .join(DbSet, DbSet.id == DbTrack.set_id)
+            .join(songs, songs.c.catalog_id == DbTrack.catalog_id)
+            .join(song, song.id == songs.c.song_id)
+            .group_by(song.artist_normalized)
+            .order_by(func.count(DbTrack.id).desc(), func.min(song.artist))
             .limit(10)
         )
     ).all()
@@ -160,7 +169,11 @@ async def stats_top_artists(
     ]
     total = (
         await session.execute(
-            select(func.count(func.distinct(DbTrack.artist))).where(counted)
+            select(func.count(func.distinct(song.artist_normalized)))
+            .select_from(DbTrack)
+            .join(DbSet, DbSet.id == DbTrack.set_id)
+            .join(songs, songs.c.catalog_id == DbTrack.catalog_id)
+            .join(song, song.id == songs.c.song_id)
         )
     ).scalar_one()
     return success_envelope(data, count=len(data), total=total)
@@ -170,8 +183,9 @@ async def stats_top_artists(
     "/stats/top-tracks",
     response_model=Envelope[list[StatsTopTrackItem]],
     summary="Top tracks",
-    description="Most played tracks ranked by catalog play count, summed "
-    "across every catalog entry of the same song."
+    description="Most played tracks ranked by play count, counted from the "
+    "plays in sets across every catalog entry of the same song, as the "
+    "complete collection counts them."
     " Intentionally public: aggregate reads backing the website.",
 )
 async def stats_top_tracks(
@@ -179,23 +193,31 @@ async def stats_top_tracks(
 ) -> Envelope[list[StatsTopTrackItem]]:
     """Return most-played tracks for the authenticated owner."""
 
+    # Counted from the plays themselves, not the catalog's stored
+    # play_count: that counter only ever goes up, so it drifts above the
+    # plays once one is removed from a set or moved to another song. A
+    # library entry never played has no plays, so it is not here.
     songs = song_ids()
-    # Plays only: a library entry never played has a play_count of 0.
     per_song = (
         select(
             songs.c.song_id.label("song_id"),
-            func.sum(DbCatalog.play_count).label("play_count"),
+            func.count().label("play_count"),
         )
-        .join(DbCatalog, DbCatalog.id == songs.c.catalog_id)
+        .select_from(DbTrack)
+        .join(DbSet, DbSet.id == DbTrack.set_id)
+        .join(songs, songs.c.catalog_id == DbTrack.catalog_id)
         .group_by(songs.c.song_id)
-        .having(func.sum(DbCatalog.play_count) > 0)
         .subquery()
     )
     rows = (
         await session.execute(
             select(DbCatalog, per_song.c.play_count)
             .join(per_song, per_song.c.song_id == DbCatalog.id)
-            .order_by(per_song.c.play_count.desc(), DbCatalog.id)
+            .order_by(
+                per_song.c.play_count.desc(),
+                func.lower(DbCatalog.title),
+                func.lower(DbCatalog.artist),
+            )
             .limit(10)
         )
     ).all()
