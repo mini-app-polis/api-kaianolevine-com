@@ -1,4 +1,5 @@
-"""Booking: YouCanBookMe's open times read, and the buffer rule."""
+"""Booking: YouCanBookMe's open times and lengths read, the buffer rule, and
+an option priced for the length chosen."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from kaianolevine_api.services.booking import (
     format_amount,
     load_config,
     offered,
+    price_for,
     rate_note,
     refund_for,
     split_name,
@@ -34,6 +36,8 @@ from kaianolevine_api.services.youcanbookme import (
     YouCanBookMe,
     YouCanBookMeError,
     parse_booking_status,
+    parse_lengths,
+    parse_minutes,
     parse_slots,
 )
 
@@ -570,3 +574,129 @@ def test_a_cancellation_time_that_cannot_be_read_is_left_out() -> None:
     assert (status.cancelled_by, status.cancelled_at) == (None, None)
     naive = parse_booking_status({"cancelledAt": "2026-12-16T21:00:00"})
     assert naive.cancelled_at == dt.datetime(2026, 12, 16, 21, tzinfo=dt.UTC)
+
+
+# ── lengths the booker chooses ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "minutes"),
+    [
+        ("PT29M", 29),
+        ("PT1H", 60),
+        ("PT1H30M", 90),
+        ("PT", None),
+        ("P1D", None),
+        ("29", None),
+        (29, None),
+        (None, None),
+    ],
+)
+def test_a_length_reads_as_minutes(value, minutes) -> None:
+    assert parse_minutes(value) == minutes
+
+
+def test_the_live_page_offers_its_lengths_default_first() -> None:
+    assert parse_lengths(_fixture("ycbm-context.json")) == [29, 14, 44, 59]
+
+
+def _context(default: str, options: list, appointment_types: bool = False) -> dict:
+    return {
+        "configuration": {
+            "appointmentTypes": {"active": appointment_types},
+            "times": {"duration": {"default": default, "options": options}},
+        }
+    }
+
+
+def test_a_page_with_one_length_or_appointment_types_offers_none() -> None:
+    assert parse_lengths(_context("PT1H", ["PT1H"])) == []
+    assert parse_lengths(_context("PT1H", ["PT1H", "PT30M"], True)) == []
+    assert parse_lengths({}) == []
+    assert parse_lengths({"configuration": {"times": None}}) == []
+
+
+def test_unreadable_lengths_are_left_out_and_a_lost_default_is_not_first() -> None:
+    assert parse_lengths(_context("PT2H", ["PT30M", "soon", "PT30M", "PT1H"])) == [
+        30,
+        60,
+    ]
+
+
+async def test_the_lengths_are_read_from_the_page_s_settings() -> None:
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.method == "POST":
+            assert json.loads(request.content) == {
+                "subdomain": "kaiano-general-meeting"
+            }
+            return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        return httpx.Response(200, json=_fixture("ycbm-context.json"))
+
+    lengths = await YouCanBookMe(transport=httpx.MockTransport(answer)).lengths(
+        "kaiano-general-meeting"
+    )
+
+    intent = _fixture("ycbm-intent.json")["id"]
+    assert seen == ["POST /v1/intents", f"GET /v1/intents/{intent}/context"]
+    assert lengths == [29, 14, 44, 59]
+
+
+async def test_open_times_for_a_length_choose_it_before_the_key() -> None:
+    seen: list[tuple[str, str, dict]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        seen.append((request.method, request.url.path, body))
+        if request.method in ("POST", "PATCH"):
+            return httpx.Response(200, json=_fixture("ycbm-intent.json"))
+        if request.url.path.endswith("/availabilitykey"):
+            return httpx.Response(200, json=_fixture("ycbm-availabilitykey.json"))
+        return httpx.Response(200, json=_fixture("ycbm-availabilities.json"))
+
+    client = YouCanBookMe(transport=httpx.MockTransport(answer))
+    await client.open_times("kaiano-general-meeting", minutes=44)
+
+    intent = _fixture("ycbm-intent.json")["id"]
+    assert [(m, p) for m, p, _ in seen][:3] == [
+        ("POST", "/v1/intents"),
+        ("PATCH", f"/v1/intents/{intent}/selections"),
+        ("GET", f"/v1/intents/{intent}/availabilitykey"),
+    ]
+    assert seen[1][2] == {"duration": "PT44M"}
+
+
+async def test_a_booking_chooses_the_length_before_the_time() -> None:
+    transport, seen = _booking_transport()
+    starts = dt.datetime(2026, 12, 18, 18, 0, tzinfo=dt.UTC)
+
+    await YouCanBookMe(transport=transport).book(
+        "kaiano-general-meeting",
+        starts_at=starts,
+        time_zone="America/Chicago",
+        form=[],
+        minutes=14,
+    )
+
+    patches = [body for m, p, body in seen if p.endswith("/selections")]
+    assert patches == [
+        {"duration": "PT14M"},
+        {"startsAt": int(starts.timestamp() * 1000), "timeZone": "America/Chicago"},
+        {"form": []},
+    ]
+
+
+def test_an_option_is_priced_pro_rata_for_the_length() -> None:
+    regular = PriceOption(id="regular", label="Regular", amount=8000)
+    assert price_for(regular, 29, 60).amount == 3867
+    assert price_for(regular, 14, 60).amount == 1867
+    assert price_for(regular, 59, 60).amount == 7867
+    assert price_for(regular, 90, 60).amount == 12000
+    assert price_for(regular, 60, 60) is regular
+    free = PriceOption(id="cash", label="Pay in cash", amount=0)
+    assert price_for(free, 29, 60).amount == 0
+    priced = price_for(regular, 29, 60)
+    assert (priced.id, priced.label, priced.currency) == ("regular", "Regular", "usd")
+    assert regular.amount == 8000

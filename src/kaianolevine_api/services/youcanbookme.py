@@ -9,10 +9,16 @@ booking are the same intent at different stages:
     PATCH /v1/intents/{id}/selections     choose a time, time zone, form...
     GET   /v1/intents/{id}/availabilitykey  a key for the page's open times
     GET   /v1/availabilities/{key}        the open times: start (ms) and free units
+    GET   /v1/intents/{id}/context        the page's settings, its lengths among them
     PATCH /v1/intents/{id}/confirm        make the booking
 
 These endpoints are public: YouCanBookMe's own booking pages call them from
 the browser. An intent that is never confirmed books nothing.
+
+A page can let the booker choose how long the booking lasts: its settings
+list the lengths (``times.duration``: a default and the options, as ISO 8601
+durations such as ``PT29M``), and the choice is the intent's ``duration``
+selection, set before the open times are asked for or a time is chosen.
 
 One call reads the account side, which takes Basic auth with the account id
 and the API key:
@@ -29,6 +35,7 @@ The response shapes were read from the live API against the owner's
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -72,6 +79,49 @@ class BookingStatus:
     cancelled_at: dt.datetime | None
 
 
+def parse_minutes(value: object) -> int | None:
+    """Minutes in an ISO 8601 duration of hours and minutes (``PT1H``,
+    ``PT29M``, ``PT1H30M``); None for anything else."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", value)
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes = (int(g) if g else 0 for g in match.groups())
+    return hours * 60 + minutes
+
+
+def parse_lengths(body: dict[str, Any]) -> list[int]:
+    """The lengths a page lets the booker choose, in minutes, its default
+    first and the rest shortest first. A page with one length, or with
+    appointment types (whose lengths are the types'), gives none."""
+    config = body.get("configuration")
+    if not isinstance(config, dict):
+        return []
+    types = config.get("appointmentTypes")
+    if isinstance(types, dict) and types.get("active") is True:
+        return []
+    times = config.get("times")
+    duration = times.get("duration") if isinstance(times, dict) else None
+    if not isinstance(duration, dict):
+        return []
+    raw = duration.get("options")
+    found = [parse_minutes(o) for o in raw] if isinstance(raw, list) else []
+    options = sorted({m for m in found if m})
+    default = parse_minutes(duration.get("default"))
+    if len(options) < 2:
+        return []
+    if default in options:
+        options.remove(default)
+        options.insert(0, default)
+    return options
+
+
+def _duration(minutes: int) -> dict[str, str]:
+    """The intent selection for a length."""
+    return {"duration": f"PT{minutes}M"}
+
+
 class YouCanBookMe:
     """The booking-intent endpoints, and a booking's status with the
     account's ``account_id`` and ``api_key``. Pass ``transport`` to test
@@ -109,12 +159,32 @@ class YouCanBookMe:
             raise YouCanBookMeError(f"{method} {path}: not an object")
         return body
 
+    async def lengths(self, subdomain: str) -> list[int]:
+        """The lengths the page ``subdomain`` lets the booker choose, in
+        minutes, its default first (parse_lengths); none when it has one."""
+        async with httpx.AsyncClient(
+            timeout=TIMEOUT, transport=self._transport
+        ) as client:
+            intent = await self._request(
+                client, "POST", "/intents", json={"subdomain": subdomain}
+            )
+            intent_id = intent.get("id")
+            if not isinstance(intent_id, str) or not intent_id:
+                raise YouCanBookMeError("POST /intents: no intent id")
+            body = await self._request(client, "GET", f"/intents/{intent_id}/context")
+        return parse_lengths(body)
+
     async def open_times(
-        self, subdomain: str, *, appointment_type: str | None = None
+        self,
+        subdomain: str,
+        *,
+        appointment_type: str | None = None,
+        minutes: int | None = None,
     ) -> list[Slot]:
         """The open start times of the booking page ``subdomain``, soonest
         first, as YouCanBookMe offers them (typically the coming weeks). A
-        page with appointment types offers times for the one chosen."""
+        page with appointment types offers times for the one chosen; a page
+        with lengths, for the length ``minutes`` (its default when None)."""
         async with httpx.AsyncClient(
             timeout=TIMEOUT, transport=self._transport
         ) as client:
@@ -128,6 +198,8 @@ class YouCanBookMe:
                 await self._select(
                     client, intent_id, {"appointmentTypeIds": [appointment_type]}
                 )
+            if minutes:
+                await self._select(client, intent_id, _duration(minutes))
             key_body = await self._request(
                 client, "GET", f"/intents/{intent_id}/availabilitykey"
             )
@@ -156,12 +228,14 @@ class YouCanBookMe:
         form: list[dict[str, str]],
         appointment_type: str | None = None,
         location: dict[str, str] | None = None,
+        minutes: int | None = None,
     ) -> str:
         """Book ``starts_at`` on the page ``subdomain`` with the booking form's
         answers (``{"id": <question code>, "value": ...}``), and return the
         booking's id. ``appointment_type`` chooses one of the page's
         appointment types; ``location`` (``{"id": <location id>, "value":
-        ...}``) answers a location the booker gives, such as an address.
+        ...}``) answers a location the booker gives, such as an address;
+        ``minutes`` chooses one of the page's lengths.
         YouCanBookMe sends its own confirmation. Raises SlotTaken when the
         time has been taken."""
         millis = int(starts_at.timestamp() * 1000)
@@ -175,11 +249,14 @@ class YouCanBookMe:
             if not isinstance(intent_id, str) or not intent_id:
                 raise YouCanBookMeError("POST /intents: no intent id")
             # In the order the page's own booking flow sets them: the
-            # appointment type decides the times, and the time the locations.
+            # appointment type and length decide the times, and the time the
+            # locations.
             if appointment_type:
                 await self._select(
                     client, intent_id, {"appointmentTypeIds": [appointment_type]}
                 )
+            if minutes:
+                await self._select(client, intent_id, _duration(minutes))
             await self._select(
                 client, intent_id, {"startsAt": millis, "timeZone": time_zone}
             )

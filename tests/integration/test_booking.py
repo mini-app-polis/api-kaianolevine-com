@@ -164,7 +164,8 @@ async def test_a_rule_that_is_off_or_unreadable_falls_back(
 async def test_open_times_are_reused_for_a_minute(client, youcanbookme) -> None:
     await client.get(ROUTE.format("wcs-you-come-to-me"))
     await client.get(ROUTE.format("wcs-you-come-to-me"))
-    assert youcanbookme["intents"] == 1
+    # One for the page's lengths, one for its open times; both held.
+    assert youcanbookme["intents"] == 2
 
 
 async def test_an_unknown_type_is_a_404(client, youcanbookme) -> None:
@@ -1051,3 +1052,237 @@ async def test_a_refund_stripe_refuses_records_nothing_and_can_be_retried(
     assert failed.status_code == 502
     assert retried.json()["data"]["outcome"] == "handled"
     assert await _refund_fields(db_session) == ("full", 7000, "refunded")
+
+
+# ── lengths the booker chooses (a page with them, YouCanBookMe stubbed) ───
+
+
+@pytest.fixture
+def lengths_page(monkeypatch):
+    """A YouCanBookMe page offering lengths, as the general-meeting page does
+    (its recorded settings): each intent keeps the length chosen on it, and
+    its open times are those of that length."""
+    calls: dict = {
+        "context": _fixture("ycbm-context.json"),
+        "slots": {},  # minutes -> open times; the page default when absent
+        "selections": [],
+        "confirm": 200,
+    }
+    chosen: dict[str, int | None] = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST":
+            intent_id = f"itt_{len(chosen) + 1}"
+            chosen[intent_id] = None
+            return httpx.Response(200, json={"id": intent_id})
+        intent_id = path.split("/")[3] if path.startswith("/v1/intents/") else ""
+        if path.endswith("/context"):
+            return httpx.Response(200, json=calls["context"])
+        if path.endswith("/confirm"):
+            return httpx.Response(calls["confirm"], json={})
+        if path.endswith("/selections"):
+            body = json.loads(request.content)
+            calls["selections"].append(body)
+            if "duration" in body:
+                chosen[intent_id] = int(body["duration"][2:-1])
+            return httpx.Response(200, json={})
+        if path.endswith("/availabilitykey"):
+            return httpx.Response(200, json={"key": f"avl_{intent_id}"})
+        if path.startswith("/v1/availabilities/"):
+            minutes = chosen[path.rsplit("avl_", 1)[1]] or 29
+            return httpx.Response(200, json={"slots": calls["slots"].get(minutes, [])})
+        return httpx.Response(200, json={"id": intent_id, "bookingId": "bk_1"})
+
+    client = YouCanBookMe(transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(booking_router, "get_youcanbookme", lambda: client)
+    booking_router._cache.clear()
+    yield calls
+    booking_router._cache.clear()
+
+
+def _chicago(t: str) -> str:
+    """18 Dec 2026 at ``t`` in Chicago, as the API answers it."""
+    at = dt.datetime.combine(
+        dt.date(2026, 12, 18), dt.time.fromisoformat(t), ZoneInfo("America/Chicago")
+    )
+    return at.astimezone(dt.UTC).isoformat()
+
+
+async def test_a_type_s_lengths_are_read_from_its_page(client, lengths_page) -> None:
+    lengths_page["slots"] = {
+        29: _open("10:00", "11:00"),
+        14: _open("10:00", "10:30", "11:00"),
+        44: _open("10:00"),
+        59: [],
+    }
+
+    response = await client.get(ROUTE.format("general-meeting"))
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["type"]["duration_minutes"] == 29
+    assert [(n["minutes"], n["prices"]) for n in data["type"]["lengths"]] == [
+        (29, []),
+        (14, []),
+        (44, []),
+        (59, []),
+    ]
+    starts = [s["starts_at"] for s in data["slots"]]
+    assert starts == [_chicago("10:00"), _chicago("10:30"), _chicago("11:00")]
+    assert [s["lengths"] for s in data["slots"]] == [[29, 14, 44], [14], [29, 14]]
+    first = data["slots"][0]
+    assert dt.datetime.fromisoformat(first["ends_at"]) - dt.datetime.fromisoformat(
+        first["starts_at"]
+    ) == dt.timedelta(minutes=29)
+
+
+async def test_a_page_with_one_length_lists_none(client, lengths_page) -> None:
+    lengths_page["context"] = {
+        "configuration": {"times": {"duration": {"default": "PT1H", "options": []}}}
+    }
+    lengths_page["slots"] = {29: _open("10:00")}
+
+    data = (await client.get(ROUTE.format("general-meeting"))).json()["data"]
+
+    assert data["type"]["lengths"] == []
+    assert data["type"]["duration_minutes"] == 60
+    assert data["slots"][0]["lengths"] == []
+    assert not any("duration" in s for s in lengths_page["selections"])
+
+
+async def test_each_length_s_prices_are_pro_rata(client, lengths_page) -> None:
+    data = (await client.get(ROUTE.format("wcs-you-come-to-me"))).json()["data"]
+
+    regular = {
+        n["minutes"]: next(p["amount"] for p in n["prices"] if p["id"] == "regular")
+        for n in data["type"]["lengths"]
+    }
+    # The flag's $70 is for its hour.
+    assert regular == {29: 3383, 14: 1633, 44: 5133, 59: 6883}
+    cash = {
+        n["minutes"]: next(p["amount"] for p in n["prices"] if p["id"] == "cash")
+        for n in data["type"]["lengths"]
+    }
+    assert set(cash.values()) == {0}
+    assert (
+        next(p for p in data["type"]["prices"] if p["id"] == "regular")["amount"]
+        == 7000
+    )
+
+
+async def test_a_meeting_is_booked_at_the_length_chosen(
+    client, lengths_page, challenge
+) -> None:
+    lengths_page["slots"] = {14: _open("10:30")}
+    starts_at = _chicago("10:30")
+
+    response = await client.post(
+        BOOK.format("general-meeting"),
+        json=_request(starts_at, option_id=None, minutes=14),
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    ends = dt.datetime.fromisoformat(data["ends_at"])
+    assert ends - dt.datetime.fromisoformat(data["starts_at"]) == dt.timedelta(
+        minutes=14
+    )
+    booked = lengths_page["selections"][-3:]
+    assert booked[0] == {"duration": "PT14M"}
+    assert "startsAt" in booked[1]
+
+
+async def test_a_time_open_only_at_another_length_is_refused(
+    client, lengths_page, challenge
+) -> None:
+    lengths_page["slots"] = {14: _open("10:30"), 44: []}
+
+    response = await client.post(
+        BOOK.format("general-meeting"),
+        json=_request(_chicago("10:30"), option_id=None, minutes=44),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "slot_taken"
+
+
+async def test_a_length_the_page_does_not_offer_is_refused(
+    client, lengths_page, challenge
+) -> None:
+    response = await client.post(
+        BOOK.format("general-meeting"),
+        json=_request(_chicago("10:30"), option_id=None, minutes=30),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_length"
+
+
+async def test_a_paid_booking_at_a_length_charges_that_length(
+    client, lengths_page, challenge, stripe, db_session
+) -> None:
+    lengths_page["slots"] = {29: _open("10:00")}
+    starts_at = _chicago("10:00")
+    opened = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "regular", "starts_at": starts_at, "minutes": 29},
+    )
+    assert opened.status_code == 200, opened.text
+    pid = opened.json()["data"]["payment_intent_id"]
+    assert opened.json()["data"]["amount"] == 3383
+    assert stripe.intents[pid]["metadata"]["minutes"] == "29"
+    stripe.confirm_card(pid)
+
+    response = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(
+            starts_at, option_id="regular", payment_intent_id=pid, minutes=29
+        ),
+    )
+
+    assert response.status_code == 200, response.text
+    assert stripe.intents[pid]["status"] == "succeeded"
+    (row,) = await _bookings(db_session)
+    assert (row.amount, row.status) == (3383, "paid")
+
+
+async def test_a_payment_for_one_length_does_not_book_another(
+    client, lengths_page, challenge, stripe
+) -> None:
+    lengths_page["slots"] = {29: _open("10:00"), 59: _open("10:00")}
+    starts_at = _chicago("10:00")
+    opened = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "regular", "starts_at": starts_at, "minutes": 29},
+    )
+    pid = opened.json()["data"]["payment_intent_id"]
+    stripe.confirm_card(pid)
+
+    longer = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(
+            starts_at, option_id="regular", payment_intent_id=pid, minutes=59
+        ),
+    )
+    unsaid = await client.post(
+        BOOK.format("wcs-you-come-to-me"),
+        json=_request(starts_at, option_id="regular", payment_intent_id=pid),
+    )
+
+    assert longer.status_code == 402
+    assert unsaid.status_code == 402
+    assert stripe.intents[pid]["status"] == "requires_capture"
+
+
+async def test_a_payment_for_a_length_the_page_does_not_offer_is_refused(
+    client, lengths_page, stripe
+) -> None:
+    response = await client.post(
+        PAYMENTS.format("wcs-you-come-to-me"),
+        json={"option_id": "regular", "starts_at": _chicago("10:00"), "minutes": 30},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_length"
+    assert stripe.calls == []
