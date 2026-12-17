@@ -2650,6 +2650,15 @@ class BookingPriceOut(BaseModel):
     currency: str = Field(..., description="ISO currency code, lower case.")
 
 
+class BookingLengthOut(BaseModel):
+    """One length a visitor can choose, and what each price option costs at it."""
+
+    minutes: int = Field(..., description="How long the booking lasts.")
+    prices: list[BookingPriceOut] = Field(
+        default_factory=list, description="The type's price options at this length."
+    )
+
+
 class BookingTypeOut(BaseModel):
     """What a booking flow shows of one booking type: its person's name and
     nothing of anyone else."""
@@ -2657,7 +2666,14 @@ class BookingTypeOut(BaseModel):
     id: str = Field(..., description="The booking type's id.")
     title: str = Field(..., description="What is booked, as the site shows it.")
     person: str = Field(..., description="The name of whom it is booked with.")
-    duration_minutes: int = Field(..., description="How long a booking lasts.")
+    duration_minutes: int = Field(
+        ..., description="How long a booking lasts; with lengths, the default's."
+    )
+    lengths: list[BookingLengthOut] = Field(
+        default_factory=list,
+        description="The lengths the visitor chooses from, the default first;"
+        " none when the type has one length.",
+    )
     time_zone: str = Field(..., description="The person's time zone.")
     refund_notice_hours: int = Field(
         ..., description="Hours of notice a cancellation needs for a full refund."
@@ -2678,7 +2694,13 @@ class BookingSlot(BaseModel):
     """One time that can be booked."""
 
     starts_at: dt.datetime = Field(..., description="When the booking would start.")
-    ends_at: dt.datetime = Field(..., description="When it would end.")
+    ends_at: dt.datetime = Field(
+        ..., description="When it would end; with lengths, at the first open then."
+    )
+    lengths: list[int] = Field(
+        default_factory=list,
+        description="With lengths, the minutes open at this time, in the type's order.",
+    )
 
 
 class BookingAvailability(BaseModel):
@@ -2779,6 +2801,13 @@ class BookingRequest(BaseModel):
         max_length=300,
         description="Where the lesson is; required when the type asks for it.",
     )
+    minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=24 * 60,
+        description="The length chosen, for a type with lengths; its default"
+        " when omitted.",
+    )
 
 
 class BookingPaymentStart(BaseModel):
@@ -2790,6 +2819,13 @@ class BookingPaymentStart(BaseModel):
         ..., min_length=1, max_length=40, description="The price option chosen."
     )
     starts_at: dt.datetime = Field(..., description="The open time chosen.")
+    minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=24 * 60,
+        description="The length chosen, for a type with lengths; its default"
+        " when omitted.",
+    )
 
 
 class BookingPaymentStarted(BaseModel):

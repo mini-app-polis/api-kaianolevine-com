@@ -7,7 +7,10 @@ at any time, so they are feature flags (``flags.booking.<type>.duration_minutes`
 and ``.buffer_minutes``, migration 127), and so is its cancellation policy
 (``.refund_notice_hours`` and ``.late_refund_percent``, migration 129), and
 so are its price options (``.prices``, migration 130), which Stripe never
-holds: a payment carries the type and option in its metadata. Each
+holds: a payment carries the type and option in its metadata. A type whose
+YouCanBookMe page lets the booker choose the length is booked at the length
+chosen, and an option's amount, set for the type's length flag, is charged
+pro rata for it (``price_for``), as YouCanBookMe prices a page by the hour. Each
 type belongs to one person, and what is shown for it names that person and
 no one else. A booking made is recorded (``record_booking``), so payment and
 refunds have somewhere to keep what was charged and refunded.
@@ -362,6 +365,16 @@ async def price_options(session: AsyncSession, type_id: str) -> list[PriceOption
             continue
         options.append(option)
     return options
+
+
+def price_for(option: PriceOption, minutes: int, base_minutes: int) -> PriceOption:
+    """``option`` priced for a booking of ``minutes``: its amount is for
+    ``base_minutes`` (the type's length flag), so a length other than that
+    pays the same rate, rounded to the nearest cent. Free stays free."""
+    if minutes == base_minutes or option.amount == 0:
+        return option
+    amount = (option.amount * minutes + base_minutes // 2) // base_minutes
+    return option.model_copy(update={"amount": amount})
 
 
 async def record_booking(

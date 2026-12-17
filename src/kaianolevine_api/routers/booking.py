@@ -22,6 +22,13 @@ told it is booked, since YouCanBookMe holds it, and the failure is logged.
 The availability answer also states the type's cancellation policy and its
 price options, from its flags, so the booking form can show them.
 
+A type whose YouCanBookMe page lets the booker choose the length lists those
+lengths, read from the page so they follow its settings: each open time says
+which lengths are open then, and each length what each option costs at it
+(an option's amount is for the type's length flag, charged pro rata). The
+payment and the booking then carry the length chosen; one sent without a
+length is the type's set length at its set prices, as before lengths.
+
 A type with price options is booked with one of them. An option that costs
 something is paid by card (services/stripe_payments.py): the payments route
 opens a manual-capture PaymentIntent, the browser authorizes the card with
@@ -39,6 +46,7 @@ keeps the rule and the amount, and a repeated delivery refunds nothing more.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import time
 from zoneinfo import ZoneInfo
@@ -57,6 +65,7 @@ from ..schemas import (
     BookingCancellation,
     BookingCancelled,
     BookingConfirmed,
+    BookingLengthOut,
     BookingPaymentStart,
     BookingPaymentStarted,
     BookingPriceOut,
@@ -81,9 +90,9 @@ from ..services.youcanbookme import Slot, SlotTaken, YouCanBookMe, YouCanBookMeE
 router = APIRouter()
 _log = get_logger()
 
-#: How long one page's open times are reused.
+#: How long one page's open times, and its lengths, are reused.
 CACHE_SECONDS = 60.0
-_cache: dict[str, tuple[float, list[Slot]]] = {}
+_cache: dict[str, tuple[float, list]] = {}
 
 
 def get_youcanbookme() -> YouCanBookMe:
@@ -109,15 +118,23 @@ def get_publishable_key() -> str:
     return (_app_settings().STRIPE_BOOKING_PUBLISHABLE_KEY or "").strip()
 
 
-def _metadata(type_id: str, option: svc.PriceOption, starts_at: dt.datetime) -> dict:
+def _metadata(
+    type_id: str,
+    option: svc.PriceOption,
+    starts_at: dt.datetime,
+    minutes: int | None = None,
+) -> dict:
     """What a booking payment says it is for, in Stripe."""
-    return {
+    data = {
         "source": SOURCE,
         "booking_type": type_id,
         "option_id": option.id,
         "option_label": option.label,
         "starts_at": starts_at.astimezone(dt.UTC).isoformat(),
     }
+    if minutes is not None:
+        data["minutes"] = str(minutes)
+    return data
 
 
 def _option(options: list[svc.PriceOption], option_id: str | None) -> svc.PriceOption:
@@ -127,22 +144,60 @@ def _option(options: list[svc.PriceOption], option_id: str | None) -> svc.PriceO
     return option
 
 
-async def _open_times(client: YouCanBookMe, kind: svc.BookingType) -> list[Slot]:
-    key = _cache_key(kind)
+async def _open_times(
+    client: YouCanBookMe, kind: svc.BookingType, minutes: int | None = None
+) -> list[Slot]:
+    key = _cache_key(kind) + str(minutes or "")
     now = time.monotonic()
     held = _cache.get(key)
     if held is not None and now - held[0] < CACHE_SECONDS:
         return held[1]
     slots = await client.open_times(
-        kind.youcanbookme_subdomain, appointment_type=kind.youcanbookme_appointment_type
+        kind.youcanbookme_subdomain,
+        appointment_type=kind.youcanbookme_appointment_type,
+        minutes=minutes,
     )
     _cache[key] = (now, slots)
     return slots
 
 
+async def _lengths(client: YouCanBookMe, kind: svc.BookingType) -> list[int]:
+    """The lengths the type's page lets the booker choose, default first;
+    none for one length or a page with appointment types (whose types are
+    the lengths)."""
+    if kind.youcanbookme_appointment_type:
+        return []
+    key = f"lengths:{kind.youcanbookme_subdomain}"
+    now = time.monotonic()
+    held = _cache.get(key)
+    if held is not None and now - held[0] < CACHE_SECONDS:
+        return held[1]
+    lengths = await client.lengths(kind.youcanbookme_subdomain)
+    _cache[key] = (now, lengths)
+    return lengths
+
+
+async def _length(
+    client: YouCanBookMe, kind: svc.BookingType, minutes: int | None
+) -> int | None:
+    """The length sent, once checked against the page's; None when none was."""
+    if minutes is None:
+        return None
+    if minutes not in await _lengths(client, kind):
+        raise api_error(422, "invalid_length", "Choose one of the type's lengths")
+    return minutes
+
+
 def _cache_key(kind: svc.BookingType) -> str:
-    """Open times differ by page and, on a page with them, appointment type."""
-    return f"{kind.youcanbookme_subdomain}/{kind.youcanbookme_appointment_type or ''}"
+    """Open times differ by page and, on a page with them, appointment type
+    and length (the key's end)."""
+    return f"{kind.youcanbookme_subdomain}/{kind.youcanbookme_appointment_type or ''}/"
+
+
+def _forget(kind: svc.BookingType) -> None:
+    """Drop the type's held open times, at every length."""
+    for key in [k for k in _cache if k.startswith(_cache_key(kind))]:
+        _cache.pop(key, None)
 
 
 @router.get(
@@ -168,30 +223,65 @@ async def booking_availability(
     rules = await svc.booking_rules(session, type_id)
     policy = await svc.refund_policy(session, type_id)
     prices = await svc.price_options(session, type_id)
+    client = get_youcanbookme()
     try:
-        slots = await _open_times(get_youcanbookme(), kind)
+        lengths = await _lengths(client, kind)
+        if lengths:
+            per_length = await asyncio.gather(
+                *(_open_times(client, kind, m) for m in lengths)
+            )
+        else:
+            slots = await _open_times(client, kind)
     except YouCanBookMeError as exc:
         _log.warning("%s YouCanBookMe availability: %s", LOG_FAILURE, exc)
         raise api_error(
             502, "booking_unavailable", "Open times could not be read just now"
         ) from exc
-    duration = dt.timedelta(minutes=rules.duration_minutes)
+    if lengths:
+        open_at: dict[dt.datetime, list[int]] = {}
+        for minutes, found in zip(lengths, per_length, strict=True):
+            at_length = rules.model_copy(update={"duration_minutes": minutes})
+            for slot in svc.offered(found, at_length, zone):
+                open_at.setdefault(slot.starts_at, []).append(minutes)
+        shown = [
+            BookingSlot(
+                starts_at=start,
+                ends_at=start + dt.timedelta(minutes=open_lengths[0]),
+                lengths=open_lengths,
+            )
+            for start, open_lengths in sorted(open_at.items())
+        ]
+    else:
+        duration = dt.timedelta(minutes=rules.duration_minutes)
+        shown = [
+            BookingSlot(starts_at=s.starts_at, ends_at=s.starts_at + duration)
+            for s in svc.offered(slots, rules, zone)
+        ]
     data = BookingAvailability(
         type=BookingTypeOut(
             id=type_id,
             title=kind.title,
             person=person.display_name,
-            duration_minutes=rules.duration_minutes,
+            duration_minutes=lengths[0] if lengths else rules.duration_minutes,
+            lengths=[
+                BookingLengthOut(
+                    minutes=m,
+                    prices=[
+                        BookingPriceOut(
+                            **svc.price_for(p, m, rules.duration_minutes).model_dump()
+                        )
+                        for p in prices
+                    ],
+                )
+                for m in lengths
+            ],
             time_zone=person.time_zone,
             refund_notice_hours=policy.refund_notice_hours,
             late_refund_percent=policy.late_refund_percent,
             prices=[BookingPriceOut(**p.model_dump()) for p in prices],
             asks_address=kind.address_location is not None,
         ),
-        slots=[
-            BookingSlot(starts_at=s.starts_at, ends_at=s.starts_at + duration)
-            for s in svc.offered(slots, rules, zone)
-        ],
+        slots=shown,
     )
     return success_envelope(data, count=len(data.slots), total=len(data.slots))
 
@@ -210,13 +300,25 @@ async def start_payment(
     payload: BookingPaymentStart = Body(..., embed=False),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[BookingPaymentStarted]:
-    """404 for an unknown type, 422 for an unknown option, 400 for an option
-    that costs nothing, 503 with no Stripe key, 502 when Stripe fails."""
-    if type_id not in svc.booking_config().types:
+    """404 for an unknown type, 422 for an unknown option or length, 400 for
+    an option that costs nothing, 503 with no Stripe key, 502 when Stripe or
+    YouCanBookMe (asked for the lengths) fails."""
+    kind = svc.booking_config().types.get(type_id)
+    if kind is None:
         raise api_error(404, "not_found", "No such booking type")
     if payload.starts_at.tzinfo is None:
         raise api_error(422, "invalid_time", "starts_at needs a time zone")
     option = _option(await svc.price_options(session, type_id), payload.option_id)
+    try:
+        minutes = await _length(get_youcanbookme(), kind, payload.minutes)
+    except YouCanBookMeError as exc:
+        _log.warning("%s YouCanBookMe lengths: %s", LOG_FAILURE, exc)
+        raise api_error(
+            502, "booking_unavailable", "The lengths could not be read just now"
+        ) from exc
+    if minutes is not None:
+        rules = await svc.booking_rules(session, type_id)
+        option = svc.price_for(option, minutes, rules.duration_minutes)
     if option.amount == 0:
         raise api_error(
             400, "no_payment_needed", "This option is booked without a card"
@@ -229,7 +331,7 @@ async def start_payment(
         intent = await stripe.hold(
             amount=option.amount,
             currency=option.currency,
-            metadata=_metadata(type_id, option, payload.starts_at),
+            metadata=_metadata(type_id, option, payload.starts_at, minutes),
         )
     except StripeError as exc:
         _log.warning("%s Stripe payment not opened: %s", LOG_FAILURE, exc)
@@ -252,6 +354,7 @@ async def _held_for(
     type_id: str,
     option: svc.PriceOption,
     starts_at: dt.datetime,
+    minutes: int | None = None,
 ) -> Intent:
     """The PaymentIntent, when it is authorized for exactly this booking."""
     try:
@@ -259,8 +362,10 @@ async def _held_for(
     except StripeError as exc:
         _log.warning("%s Stripe payment not read: %s", LOG_FAILURE, exc)
         raise api_error(502, "payment_failed", "Payment could not be checked") from exc
-    expected = _metadata(type_id, option, starts_at)
+    expected = _metadata(type_id, option, starts_at, minutes)
     matches = all(intent.metadata.get(k) == v for k, v in expected.items())
+    if minutes is None and "minutes" in intent.metadata:
+        matches = False
     if (
         intent.status != HELD
         or intent.amount != option.amount
@@ -329,8 +434,20 @@ async def book(
     address = (payload.address or "").strip()
     if kind.address_location is not None and not address:
         raise api_error(422, "address_required", "Say where the lesson is")
+    try:
+        minutes = await _length(client, kind, payload.minutes)
+    except YouCanBookMeError as exc:
+        _log.warning("%s YouCanBookMe lengths: %s", LOG_FAILURE, exc)
+        raise api_error(
+            502, "booking_failed", "The booking could not be made just now"
+        ) from exc
+    base_minutes = rules.duration_minutes
+    if minutes is not None:
+        rules = rules.model_copy(update={"duration_minutes": minutes})
     options = await svc.price_options(session, type_id)
     option = _option(options, payload.option_id) if options else None
+    if option is not None and minutes is not None:
+        option = svc.price_for(option, minutes, base_minutes)
     stripe: StripePayments | None = None
     intent: Intent | None = None
     if option is not None and option.amount > 0:
@@ -342,12 +459,13 @@ async def book(
                 402, "payment_not_authorized", "This option is paid by card first"
             )
         intent = await _held_for(
-            stripe, payload.payment_intent_id, type_id, option, starts_at
+            stripe, payload.payment_intent_id, type_id, option, starts_at, minutes
         )
     try:
         open_now = await client.open_times(
             kind.youcanbookme_subdomain,
             appointment_type=kind.youcanbookme_appointment_type,
+            minutes=minutes,
         )
         offered = {s.starts_at for s in svc.offered(open_now, rules, zone)}
         if starts_at not in offered:
@@ -365,6 +483,7 @@ async def book(
                 if kind.address_location is not None
                 else None
             ),
+            minutes=minutes,
         )
     except SlotTaken as exc:
         await _release(stripe, intent)
@@ -379,7 +498,7 @@ async def book(
         await _release(stripe, intent)
         raise
     finally:
-        _cache.pop(_cache_key(kind), None)
+        _forget(kind)
     paid = False
     if stripe is not None and intent is not None:
         try:

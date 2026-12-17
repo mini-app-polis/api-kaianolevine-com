@@ -1,0 +1,24 @@
+{
+  "configuration": {
+    "subdomain": "kaiano-general-meeting",
+    "timeZone": "US/Central",
+    "appointmentTypes": {"active": false, "combinable": false, "groupsCollapse": true},
+    "payments": {
+      "active": false,
+      "currency": "USD",
+      "currencyFactor": 100,
+      "price": 8000,
+      "priceType": "PER_HOUR",
+      "provider": "NONE"
+    },
+    "times": {
+      "duration": {"default": "PT29M", "options": ["PT44M", "PT59M", "PT14M", "PT29M"]},
+      "fixedEnd": null,
+      "fixedStart": null,
+      "maxNotice": "PT672H",
+      "minNotice": "PT4H",
+      "startingDayOfWeek": null,
+      "unitsPerSlot": 1
+    }
+  }
+}
