@@ -1128,8 +1128,10 @@ async def test_a_type_s_lengths_are_read_from_its_page(client, lengths_page) -> 
         (44, []),
         (59, []),
     ]
-    starts = [s["starts_at"] for s in data["slots"]]
-    assert starts == [_chicago("10:00"), _chicago("10:30"), _chicago("11:00")]
+    starts = [dt.datetime.fromisoformat(s["starts_at"]) for s in data["slots"]]
+    assert starts == [
+        dt.datetime.fromisoformat(_chicago(t)) for t in ("10:00", "10:30", "11:00")
+    ]
     assert [s["lengths"] for s in data["slots"]] == [[29, 14, 44], [14], [29, 14]]
     first = data["slots"][0]
     assert dt.datetime.fromisoformat(first["ends_at"]) - dt.datetime.fromisoformat(
