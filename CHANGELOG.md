@@ -1,3 +1,10 @@
+# [2.127.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.126.0...v2.127.0) (2026-12-17)
+
+
+### Features
+
+* **booking:** offer a type's YouCanBookMe lengths, booked and priced at the length chosen ([dac6780](https://github.com/mini-app-polis/api-kaianolevine-com/commit/dac6780bf5e5cbec21d67aac8e0cc26a4f6463be))
+
 # [2.126.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.125.1...v2.126.0) (2026-12-16)
 
 
