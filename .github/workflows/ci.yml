@@ -92,6 +92,20 @@ jobs:
           jq -e '.error.code | type == "string"' body.json >/dev/null \
             || fail "$API/v1/wcs/wiki/export answered 401 without the error envelope."
           echo "API OK at $API"
+          # The Discord bot's endpoint: a PING with a signature that cannot
+          # verify must be refused before anything is read. Only Discord can
+          # sign one that verifies, so this shows the route is up and its
+          # gate holds; Discord itself sends a real PING whenever the
+          # endpoint URL is saved in the developer portal.
+          code=$(curl -sS --max-time 30 -o discord.json -w '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -H "X-Signature-Ed25519: $(printf '0%.0s' $(seq 128))" \
+            -H "X-Signature-Timestamp: $(date +%s)" \
+            --data '{"type": 1}' "$API/v1/discord/interactions") || true
+          [ "$code" = 401 ] || fail "$API/v1/discord/interactions with a bad signature answered $code, not 401."
+          jq -e '.error.code | type == "string"' discord.json >/dev/null \
+            || fail "$API/v1/discord/interactions answered 401 without the error envelope."
+          echo "Discord interactions endpoint OK at $API"
 
   # Once development runs this commit, every consumer that keeps a live
   # contract suite is asked to run it against the new API (TEST-016,
