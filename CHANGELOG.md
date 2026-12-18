@@ -1,3 +1,10 @@
+# [2.130.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.129.0...v2.130.0) (2026-12-18)
+
+
+### Features
+
+* **pages:** let a link name the group it is listed under ([9f470bf](https://github.com/mini-app-polis/api-kaianolevine-com/commit/9f470bfaaa8e14ffe4bc4f7e7b030457737a0387))
+
 # [2.129.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.128.0...v2.129.0) (2026-12-18)
 
 
