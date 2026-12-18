@@ -23,6 +23,8 @@ router = APIRouter()
 @router.get(
     "/pages/{page}",
     response_model=Envelope[PageContentOut],
+    # A link without a group is sent without the field, not as null.
+    response_model_exclude_none=True,
     summary="An unlisted page's content",
     description="A page's text and links, as its flags hold them."
     " Intentionally public: the owner's unlisted pages read it.",

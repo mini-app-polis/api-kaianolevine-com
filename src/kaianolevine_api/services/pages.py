@@ -5,7 +5,7 @@ does a booking type's rules (services/booking.py): feature flags, changed
 with PATCH /v1/flags/{name}.
 
     flags.pages.<page>.text    the page's text (plain)
-    flags.pages.<page>.links   JSON list of {label, url}, in order
+    flags.pages.<page>.links   JSON list of {label, url, group?}, in order
 
 A page exists while any of its flags does. A flag that is off reads as
 empty; a links flag that is not a JSON list reads as no links, and a link
@@ -42,6 +42,12 @@ class PageLink(BaseModel):
         pattern=r"^https://\S+$",
         max_length=2000,
         description="Where it goes; https only.",
+    )
+    group: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=40,
+        description="The heading it is listed under; none for no heading.",
     )
 
 

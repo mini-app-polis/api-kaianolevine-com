@@ -47,3 +47,17 @@ def test_a_value_that_is_not_a_list_reads_as_no_links(value) -> None:
 def test_a_malformed_or_non_https_link_is_left_out(item) -> None:
     good = {"label": "Kept", "url": "https://example.com"}
     assert parse_links(NAME, json.dumps([item, good])) == [PageLink(**good)]
+
+
+def test_a_link_may_name_its_group() -> None:
+    value = json.dumps(
+        [
+            {"label": "Lessons", "url": "https://a.example", "group": "WCS"},
+            {"label": "Plain", "url": "https://b.example"},
+            {"label": "Empty group", "url": "https://c.example", "group": ""},
+        ]
+    )
+    assert parse_links(NAME, value) == [
+        PageLink(label="Lessons", url="https://a.example", group="WCS"),
+        PageLink(label="Plain", url="https://b.example"),
+    ]

@@ -69,3 +69,23 @@ async def test_a_page_with_no_flags_is_not_found(client) -> None:
 async def test_a_page_name_out_of_pattern_is_refused(client) -> None:
     resp = await client.get("/v1/pages/Not_A_Page")
     assert resp.status_code == 422
+
+
+async def test_links_keep_their_groups(client) -> None:
+    items = [
+        {"label": "Lessons", "url": "https://wcs.example", "group": "WCS"},
+        {"label": "Code", "url": "https://code.example", "group": "Software"},
+    ]
+    await client.patch(
+        f"/v1/flags/{LINKS}", json={"enabled": True, "value": json.dumps(items)}
+    )
+    links = (await client.get("/v1/pages/links")).json()["data"]["links"]
+    assert links == items
+
+
+async def test_a_link_without_a_group_has_no_group_field(client) -> None:
+    items = [{"label": "Plain", "url": "https://plain.example"}]
+    await client.patch(
+        f"/v1/flags/{LINKS}", json={"enabled": True, "value": json.dumps(items)}
+    )
+    assert (await client.get("/v1/pages/links")).json()["data"]["links"] == items

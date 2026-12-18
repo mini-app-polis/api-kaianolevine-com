@@ -2877,6 +2877,9 @@ class PageLinkOut(BaseModel):
 
     label: str = Field(..., description="The link's text.")
     url: str = Field(..., description="Where it goes.")
+    group: str | None = Field(
+        default=None, description="The heading it is listed under, if any."
+    )
 
 
 class PageContentOut(BaseModel):
