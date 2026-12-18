@@ -408,8 +408,9 @@ Required environment variables:
   used by the owner's local scripts. It holds the `secrets-rotator` role
   (read and record rotation events, for rotator-cog's `rotate.py`) and the
   `catalog-editor` role (edit catalog entries, for a reviewed catalog
-  correction the owner runs) and the `deejay-trigger` role (ask deejay-cog
-  for a run now), and nothing else.
+  correction the owner runs), the `deejay-trigger` role (ask deejay-cog
+  for a run now) and the `flag-editor` role (`PATCH /v1/flags/{name}`, e.g.
+  an unlisted page's content), and nothing else.
 - `CLAUDE_SESSION_API_KEY` — optional; the `claude-session` machine's
   key, used by a Claude session to file manual tasks (`POST /v1/tasks`
   under the `manual` source) and to ask for a sweep of the board now

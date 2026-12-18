@@ -457,6 +457,7 @@ _DEV_ROLES = {
     "set-history-writer": ["catalog.sets.write", "catalog.plays.write"],
     "catalog-lookup": ["catalog.sets.write"],
     "catalog-editor": ["catalog.tracks.write"],
+    "flag-editor": ["config.flags.write"],
     "music-discoverer": [
         "discovery.sightings.write",
         "discovery.songs.read",
