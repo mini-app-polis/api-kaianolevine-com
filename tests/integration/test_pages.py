@@ -53,7 +53,10 @@ async def test_a_bad_links_edit_leaves_the_page_up(client) -> None:
     resp = await client.get("/v1/pages/links")
     assert resp.status_code == 200
     assert resp.json()["data"]["links"] == [{"label": "Ok", "url": "https://x.y"}]
-    await client.patch(f"/v1/flags/{LINKS}", json={"value": "not json"})
+    resp = await client.patch(
+        f"/v1/flags/{LINKS}", json={"enabled": True, "value": "not json"}
+    )
+    assert resp.status_code == 200, resp.text
     assert (await client.get("/v1/pages/links")).json()["data"]["links"] == []
 
 
