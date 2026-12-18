@@ -1,3 +1,15 @@
+# [2.129.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.128.0...v2.129.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.27.0 ([da0b6f1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/da0b6f19d3f8f399ee5c8549cda1ec5432d2b9d8))
+
+
+### Features
+
+* **identity:** let the owner-console key change feature flags ([75f1988](https://github.com/mini-app-polis/api-kaianolevine-com/commit/75f1988194d072fbdfba69b38795ae7e7d426dca))
+
 # [2.128.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.127.2...v2.128.0) (2026-12-18)
 
 
