@@ -227,6 +227,15 @@ def test_the_general_meeting_type_is_its_own_page() -> None:
     )
 
 
+def test_libby_s_massage_is_hers_alone() -> None:
+    config = load_config()
+    kind = config.types["libby-massage"]
+    assert kind.person == "libby"
+    assert kind.youcanbookme_subdomain == "kaianolevine"
+    assert config.people["libby"].display_name == "Libby Wooton"
+    assert "Kaiano" not in kind.title
+
+
 def test_each_rule_has_its_own_flag() -> None:
     assert flag_name("wcs-you-come-to-me", "buffer_minutes") == (
         "flags.booking.wcs-you-come-to-me.buffer_minutes"

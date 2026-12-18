@@ -43,6 +43,7 @@ from .routers import (
     library_unidentified,
     live_plays,
     notifications,
+    pages,
     pipeline,
     resume,
     reviews,
@@ -383,6 +384,7 @@ def _build_app() -> FastAPI:
     app.include_router(swingstation.router, prefix="/v1", tags=["swingstation"])
     app.include_router(discovery.router, prefix="/v1", tags=["discovery"])
     app.include_router(booking.router, prefix="/v1", tags=["booking"])
+    app.include_router(pages.router, prefix="/v1", tags=["pages"])
     app.include_router(tidal_auth.router, prefix="/v1", tags=["tidal"])
     app.include_router(ingest.router, prefix="/v1", tags=["ingest"])
     app.include_router(live_plays.router, prefix="/v1", tags=["live-plays"])
