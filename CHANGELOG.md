@@ -1,3 +1,11 @@
+# [2.128.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.127.2...v2.128.0) (2026-12-18)
+
+
+### Features
+
+* **booking:** add Libby and a placeholder massage booking type ([0d4714d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/0d4714d56417fb11747a19ee4c3852f87dae73d9))
+* **pages:** serve unlisted page content from flags at GET /v1/pages/{page} ([bd44e03](https://github.com/mini-app-polis/api-kaianolevine-com/commit/bd44e03da056286841521d73080c76a6b5c74bdb))
+
 ## [2.127.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.127.1...v2.127.2) (2026-12-17)
 
 
