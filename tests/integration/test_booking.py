@@ -87,6 +87,17 @@ async def test_a_general_meeting_shows_its_open_times(client, youcanbookme) -> N
     assert len(data["slots"]) == 194
 
 
+async def test_libby_s_massage_shows_only_her(client, youcanbookme) -> None:
+    response = await client.get(ROUTE.format("libby-massage"))
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["type"]["person"] == "Libby Wooton"
+    assert data["type"]["title"] == "Massage"
+    assert "kaiano" not in response.text.lower()
+    assert data["slots"]
+
+
 async def _set(client, rule: str, value: str, enabled: bool = True) -> None:
     response = await client.patch(
         f"/v1/flags/flags.booking.wcs-you-come-to-me.{rule}",

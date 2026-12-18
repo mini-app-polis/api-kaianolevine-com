@@ -25,6 +25,9 @@ people:
   kaiano:
     display_name: Kaiano Levine
     time_zone: America/Chicago
+  libby:
+    display_name: Libby Wooton
+    time_zone: America/Chicago
 
 types:
   wcs-you-come-to-me:
@@ -69,3 +72,10 @@ types:
     youcanbookme_subdomain: kaiano-wcs-convention
     form:
       rate: RATE
+
+  # A placeholder until her real booking types are settled: one massage, on
+  # her page (on a shared calendar until her own is connected).
+  libby-massage:
+    person: libby
+    title: Massage
+    youcanbookme_subdomain: kaianolevine
