@@ -106,6 +106,13 @@ jobs:
           jq -e '.error.code | type == "string"' discord.json >/dev/null \
             || fail "$API/v1/discord/interactions answered 401 without the error envelope."
           echo "Discord interactions endpoint OK at $API"
+          # The unlisted pages' content: public, read in the browser. A
+          # seeded page must answer 200 with the envelope naming it.
+          code=$(curl -sS --max-time 30 -o page.json -w '%{http_code}' "$API/v1/pages/links") || true
+          [ "$code" = 200 ] || fail "$API/v1/pages/links answered $code, not 200."
+          jq -e '.data.page == "links" and (.data.links | type == "array")' page.json >/dev/null \
+            || fail "$API/v1/pages/links answered without the page's content."
+          echo "Pages endpoint OK at $API"
 
   # Once development runs this commit, every consumer that keeps a live
   # contract suite is asked to run it against the new API (TEST-016,

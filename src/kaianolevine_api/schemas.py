@@ -2870,3 +2870,20 @@ class BookingConfirmed(BaseModel):
     type_id: str = Field(..., description="The booking type.")
     starts_at: dt.datetime = Field(..., description="When it starts.")
     ends_at: dt.datetime = Field(..., description="When it ends.")
+
+
+class PageLinkOut(BaseModel):
+    """One link an unlisted page lists."""
+
+    label: str = Field(..., description="The link's text.")
+    url: str = Field(..., description="Where it goes.")
+
+
+class PageContentOut(BaseModel):
+    """An unlisted page's content, as the owner has set it."""
+
+    page: str = Field(..., description="The page's name.")
+    text: str = Field(..., description="Its text; empty when unset.")
+    links: list[PageLinkOut] = Field(
+        ..., description="Its links, in order; empty when unset."
+    )
