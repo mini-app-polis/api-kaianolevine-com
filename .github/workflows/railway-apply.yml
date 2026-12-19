@@ -21,6 +21,6 @@ permissions:
 jobs:
   apply:
     if: github.ref_name == 'main'
-    uses: mini-app-polis/.github/.github/workflows/railway-apply.yml@v3
+    uses: mini-app-polis/.github/.github/workflows/railway-apply.yml@v4
     secrets:
       railway-token: ${{ secrets.RAILWAY_TOKEN }}

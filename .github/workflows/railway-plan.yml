@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   plan:
-    uses: mini-app-polis/.github/.github/workflows/railway-plan.yml@v3
+    uses: mini-app-polis/.github/.github/workflows/railway-plan.yml@v4
     secrets:
       # A project token for the ecosystem project's production environment.
       railway-token: ${{ secrets.RAILWAY_TOKEN }}
