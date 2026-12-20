@@ -1,3 +1,19 @@
+# [2.131.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.130.0...v2.131.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** build against the released miniapppolis-common-utils 9.29.0 ([f2170b0](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f2170b010306c4433de2faf65000604ef64794cb))
+* **deps:** bump miniapppolis-common-utils to 9.27.1 ([b522ac8](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b522ac8aff3b7716b9bc8cc9cc397b87ea97c1d6))
+* **deps:** bump miniapppolis-common-utils to 9.28.0 ([40d76a3](https://github.com/mini-app-polis/api-kaianolevine-com/commit/40d76a3e062992312f0d0cb3afed3d31efbc55a2))
+* **deps:** bump the minor-and-patch group with 6 updates ([4e75fb3](https://github.com/mini-app-polis/api-kaianolevine-com/commit/4e75fb398a26f9a2be807c2c6cd92ff9d90fbe18))
+* **venues:** one name per venue, at ingest and in the stored sets ([da14572](https://github.com/mini-app-polis/api-kaianolevine-com/commit/da14572a438fdc92ba35f942422b1872da359fcf))
+
+
+### Features
+
+* **venues:** keep venue and event aliases and store sets through them ([c49e218](https://github.com/mini-app-polis/api-kaianolevine-com/commit/c49e218ceb7a989b913a81a1a2c746185c95c8bb))
+
 # [2.130.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.129.0...v2.130.0) (2026-12-18)
 
 
