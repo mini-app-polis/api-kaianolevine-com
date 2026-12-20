@@ -110,6 +110,7 @@ from mini_app_polis.api.contract import (  # noqa: F401 -- re-exported
     TranscriptionClaimReleased,
     TranscriptionRunAccepted,
     TranscriptionRunRequest,
+    VenueAlias,
     WcsDrillPurposeItem,
     WcsEntityDefinitionItem,
     WcsEntityItem,

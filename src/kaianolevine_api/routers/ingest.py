@@ -14,6 +14,7 @@ from ..models import Set as DbSet
 from ..schemas import Envelope, IngestResponseData, IngestSet, success_envelope
 from ..services.flags import is_enabled
 from ..services.reconciliation import reconcile_set_tracks
+from ..services.venues import canonical_venue
 
 router = APIRouter()
 log = logger_mod.get_logger()
@@ -74,10 +75,12 @@ async def ingest_set(
         db_set = existing_set
         is_reingestion = True
     else:
+        # One spelling per venue (services/venues.py): a re-ingestion keeps
+        # the venue the set already has.
         db_set = DbSet(
             owner_id=owner_id,
             set_date=payload.set_date,
-            venue=payload.venue,
+            venue=await canonical_venue(session, owner_id, payload.venue),
             source_file=payload.source_file,
         )
         session.add(db_set)
