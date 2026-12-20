@@ -10,6 +10,7 @@ from kaianolevine_api.main import app
 from kaianolevine_api.models import FeatureFlag as DbFeatureFlag
 from kaianolevine_api.models import Set as DbSet
 from kaianolevine_api.version import package_version
+from tests.integration.test_venue_aliases import seed_aliases
 
 
 def _payload(set_date: str, venue: str, source_file: str, tracks: list[dict]) -> dict:
@@ -457,7 +458,16 @@ async def test_a_venue_unlike_any_other_is_stored_as_given(client) -> None:
     assert await _venue_of(client, r.json()["data"]["set_id"]) == "Philly Swing Classic"
 
 
-async def test_a_venues_alias_is_stored_as_the_name_it_stands_for(client) -> None:
+async def test_a_venues_alias_is_stored_as_the_name_it_stands_for(
+    client, async_engine
+) -> None:
+    await seed_aliases(
+        async_engine,
+        [
+            ("GNDC", "Grand National Dance Championship"),
+            ("DCSX", "DC Swing eXperience"),
+        ],
+    )
     short = await client.post(
         "/v1/ingest",
         json=_payload("2026-01-16", "GNDC", "2026-01-16 GNDC", _one_track("a")),
