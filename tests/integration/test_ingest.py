@@ -407,3 +407,76 @@ async def test_a_play_keeps_its_bpm_and_its_entry_holds_it_whole(client) -> None
     assert by_title["Sundays"]["bpm"] == 96.0  # filled from the later play
     tracks = (await client.get("/v1/tracks", params={"title": "My Boo"})).json()["data"]
     assert [t["bpm"] for t in tracks] == [106.9]
+
+
+def _one_track(title: str) -> list[dict]:
+    return [{"play_order": 1, "play_time": None, "title": title, "artist": "Artist"}]
+
+
+async def _venue_of(client, set_id: str) -> str:
+    r = await client.get(f"/v1/sets/{set_id}")
+    assert r.status_code == 200
+    return r.json()["data"]["venue"]
+
+
+async def test_a_new_set_takes_the_venues_existing_spelling(client) -> None:
+    for day in ("2026-04-03", "2026-05-01"):
+        r = await client.post(
+            "/v1/ingest",
+            json=_payload(day, "TC Rebels", f"{day} TC Rebels", _one_track(day)),
+        )
+        assert r.status_code == 200
+
+    r = await client.post(
+        "/v1/ingest",
+        json=_payload(
+            "2026-09-04", "TCRebels", "2026-09-04 TCRebels", _one_track("Sep")
+        ),
+    )
+
+    assert r.status_code == 200
+    assert await _venue_of(client, r.json()["data"]["set_id"]) == "TC Rebels"
+
+
+async def test_a_venue_unlike_any_other_is_stored_as_given(client) -> None:
+    await client.post(
+        "/v1/ingest",
+        json=_payload("2026-04-03", "DCSX", "2026-04-03 DCSX", _one_track("a")),
+    )
+    r = await client.post(
+        "/v1/ingest",
+        json=_payload(
+            "2026-04-04",
+            " DC Swing eXperience ",
+            "2026-04-04 DC Swing eXperience",
+            _one_track("b"),
+        ),
+    )
+    assert await _venue_of(client, r.json()["data"]["set_id"]) == "DC Swing eXperience"
+
+
+async def test_a_reingestion_keeps_the_sets_venue(client) -> None:
+    first = await client.post(
+        "/v1/ingest",
+        json=_payload(
+            "2026-04-03", "Ballroom In Boston", "2026-04-03 BiB", _one_track("a")
+        ),
+    )
+    for day in ("2026-05-01", "2026-05-08"):
+        await client.post(
+            "/v1/ingest",
+            json=_payload(
+                day, "Ballroom in Boston", f"{day} Ballroom", _one_track(day)
+            ),
+        )
+
+    again = await client.post(
+        "/v1/ingest",
+        json=_payload(
+            "2026-04-03", "Ballroom In Boston", "2026-04-03 BiB", _one_track("a")
+        ),
+    )
+
+    set_id = first.json()["data"]["set_id"]
+    assert again.json()["data"]["set_id"] == set_id
+    assert await _venue_of(client, set_id) == "Ballroom In Boston"
