@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 from sqlalchemy import select, text, update
@@ -45,7 +46,7 @@ async def test_the_migration_gives_each_venue_one_spelling(
         for number, old in enumerate(OLD_TO_NEW, start=1):
             await session.execute(
                 update(DbSet)
-                .where(DbSet.set_date == f"2026-03-{number:02d}")
+                .where(DbSet.set_date == dt.date(2026, 3, number))
                 .values(venue=old)
             )
         await session.commit()
