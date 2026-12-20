@@ -441,18 +441,40 @@ async def test_a_new_set_takes_the_venues_existing_spelling(client) -> None:
 async def test_a_venue_unlike_any_other_is_stored_as_given(client) -> None:
     await client.post(
         "/v1/ingest",
-        json=_payload("2026-04-03", "DCSX", "2026-04-03 DCSX", _one_track("a")),
+        json=_payload(
+            "2026-04-03", "Michigan Classic", "2026-04-03 Michigan", _one_track("a")
+        ),
     )
     r = await client.post(
         "/v1/ingest",
         json=_payload(
             "2026-04-04",
-            " DC Swing eXperience ",
-            "2026-04-04 DC Swing eXperience",
+            " Philly Swing Classic ",
+            "2026-04-04 Philly Swing Classic",
             _one_track("b"),
         ),
     )
-    assert await _venue_of(client, r.json()["data"]["set_id"]) == "DC Swing eXperience"
+    assert await _venue_of(client, r.json()["data"]["set_id"]) == "Philly Swing Classic"
+
+
+async def test_a_venues_alias_is_stored_as_the_name_it_stands_for(client) -> None:
+    short = await client.post(
+        "/v1/ingest",
+        json=_payload("2026-01-16", "GNDC", "2026-01-16 GNDC", _one_track("a")),
+    )
+    with_day = await client.post(
+        "/v1/ingest",
+        json=_payload(
+            "2026-02-20", "DCSX Saturday", "2026-02-20 DCSX Saturday", _one_track("b")
+        ),
+    )
+
+    assert await _venue_of(client, short.json()["data"]["set_id"]) == (
+        "Grand National Dance Championship"
+    )
+    assert await _venue_of(client, with_day.json()["data"]["set_id"]) == (
+        "DC Swing eXperience Saturday"
+    )
 
 
 async def test_a_reingestion_keeps_the_sets_venue(client) -> None:

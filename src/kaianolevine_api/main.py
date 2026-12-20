@@ -60,6 +60,7 @@ from .routers import (
     tidal_auth,
     tracks,
     transcription_runs,
+    venues,
     wcs_admin,
     wcs_auth,
     wcs_notes,
@@ -382,6 +383,7 @@ def _build_app() -> FastAPI:
     app.include_router(spotify_reauth.router, prefix="/v1", tags=["spotify"])
     app.include_router(tidal.router, prefix="/v1", tags=["tidal"])
     app.include_router(swingstation.router, prefix="/v1", tags=["swingstation"])
+    app.include_router(venues.router, prefix="/v1", tags=["sets"])
     app.include_router(discovery.router, prefix="/v1", tags=["discovery"])
     app.include_router(booking.router, prefix="/v1", tags=["booking"])
     app.include_router(pages.router, prefix="/v1", tags=["pages"])

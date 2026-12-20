@@ -215,6 +215,21 @@ class TrackCatalog(Base):
     )
 
 
+class VenueAlias(Base):
+    """One way a venue or event name is written, and the name it stands for
+    (migration 137). Names are compared by
+    :func:`mini_app_polis.music.venue_key`, so an alias is one row however it
+    is spelled."""
+
+    __tablename__ = "venue_aliases"
+
+    alias: Mapped[str] = mapped_column(String, primary_key=True)
+    venue: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class DisplayRules(Base):
     """The one set of rules that writes a catalog entry's parts out as the
     title and artist shown for it (migration 093). A single row, id 1."""

@@ -51,6 +51,7 @@ Route groups:
 - `/v1/spotify/playlists` — Spotify playlist catalog
 - `/v1/tidal/playlists` — TIDAL playlist catalog
 - `/v1/swingstation/stats` — the DJ's SwingStation stats: music-history-cog stores each reading (`POST`, `catalog.sets.write`, migration 124); the latest is public (`GET`)
+- `/v1/venues/aliases` — every alias of a venue or event name and the name it stands for (migration 137), public (`GET`). Ingest stores a new set's venue through it, and the cogs resolve set files, SwingStation events and calendar locations through the same list
 - `/v1/spotify/authorize`, `/v1/spotify/callback` — deejay-cog Spotify token re-authorisation
 - `/v1/tidal/authorize`, `/v1/tidal/callback` — owner's TIDAL sign-in, saving the refresh token music-history-cog uses
 - `/v1/live-plays`, `/v1/live-plays/recent` — VirtualDJ live play history

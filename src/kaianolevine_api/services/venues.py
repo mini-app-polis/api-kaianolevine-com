@@ -1,40 +1,44 @@
-"""One spelling per venue: what a new set's venue is stored as.
+"""One name per venue: what a new set's venue is stored as.
 
 A set's venue is read from its file name, and the same venue is not always
-typed the same way ("TCRebels" and "TC Rebels", "Ballroom In Boston" and
-"Ballroom in Boston"). Pages and stats group sets by the stored name, so two
-spellings read as two venues. A new set whose venue matches one the owner's
-sets already have, ignoring case, spaces and punctuation, is stored under
-that spelling: the one most of those sets use.
+written the same way: "TCRebels" and "TC Rebels", "GNDC" and "Grand National
+Dance Championship", "DCSX Saturday" and "DC Swing eXperience Saturday".
+Pages and stats group sets by the stored name, so two forms read as two
+venues.
 
-Only spelling is matched. A short name and a long one ("DCSX" and "DC Swing
-eXperience") are different strings, and stay as they are.
+A new set's venue is first resolved through the alias list (migration 137,
+``GET /v1/venues/aliases``) with the same resolver the cogs use
+(:class:`mini_app_polis.music.VenueAliases`). Then, if the owner's sets
+already have that venue spelled another way (case, spaces, punctuation), the
+spelling most of them use is kept.
 """
 
 from __future__ import annotations
 
-import re
-
+from mini_app_polis.music import VenueAliases, venue_key
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Set as DbSet
+from ..models import VenueAlias as DbVenueAlias
+
+__all__ = ["canonical_venue", "load_aliases", "venue_key"]
 
 
-def venue_key(name: str) -> str:
-    """A venue name as names are compared: letters and digits only, case
-    ignored."""
-    return re.sub(r"[^0-9a-z]", "", name.casefold())
+async def load_aliases(session: AsyncSession) -> VenueAliases:
+    """The alias list as a resolver."""
+    rows = (await session.execute(select(DbVenueAlias))).scalars().all()
+    return VenueAliases.from_items(rows)
 
 
 async def canonical_venue(session: AsyncSession, owner_id: str, venue: str) -> str:
-    """The spelling a new set of ``owner_id``'s at ``venue`` is stored under:
-    the most used existing spelling with the same :func:`venue_key`, else
-    ``venue`` as given (trimmed)."""
-    given = venue.strip()
-    key = venue_key(given)
+    """The name a new set of ``owner_id``'s at ``venue`` is stored under: the
+    alias list's name for it, in the most used existing spelling with the
+    same :func:`venue_key`."""
+    resolved = (await load_aliases(session)).resolve(venue)
+    key = venue_key(resolved)
     if not key:
-        return given
+        return resolved
     rows = await session.execute(
         select(DbSet.venue, func.count())
         .where(DbSet.owner_id == owner_id)
@@ -42,7 +46,7 @@ async def canonical_venue(session: AsyncSession, owner_id: str, venue: str) -> s
     )
     matches = [(count, name) for name, count in rows.all() if venue_key(name) == key]
     if not matches:
-        return given
+        return resolved
     # Most used first; a tie goes to the spelling that sorts first, so the
     # choice is the same on every call.
     return min(matches, key=lambda m: (-m[0], m[1]))[1]
