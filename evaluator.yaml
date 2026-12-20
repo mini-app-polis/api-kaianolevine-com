@@ -58,6 +58,11 @@ exemptions:
     models: [PipelineRun]
 
   - rule: API-006
+    reason: "Venue and event name aliases (migration 137): which spelling of a venue or event name stands for which stored name, read by ingest and by every reader that matches names. It is shared vocabulary for the whole set history, not anyone's content; reading it is public, and a set's own scoping stays on the set. No user owns an alias."
+    paths: [src/kaianolevine_api/models.py]
+    models: [VenueAlias]
+
+  - rule: API-006
     reason: "The owner's own DJ data, of which there is one owner: SwingStation stats readings for his DJ profile (migration 124), written only by music-history-cog's machine under catalog.sets.write and read publicly like the sets they describe; and his music discovery list (migration 126), songs he heard and their sightings, written and read only under the discovery scopes, which the music-discoverer role he holds and his sightings-only key carry. No other owner exists to scope a row to."
     paths: [src/kaianolevine_api/models.py]
     models: [SwingStationStats, DiscoverySong, DiscoverySighting]
