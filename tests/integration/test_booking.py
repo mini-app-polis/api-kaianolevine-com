@@ -258,7 +258,7 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
         {"id": "EMAIL", "value": "ann@example.com"},
         {
             "id": "RATE",
-            "value": "PAY IN CASH: collect payment at the lesson (Pay in cash)",
+            "value": "PAY IN CASH: collect payment at the appointment (Pay in cash)",
         },
     ]
 

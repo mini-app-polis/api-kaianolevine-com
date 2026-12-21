@@ -77,16 +77,22 @@ types:
     person: libby
     title: "Sports massage: 20 minutes"
     youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
     youcanbookme_appointment_type: jsid7335356
 
   libby-convention-40:
     person: libby
     title: "Sports massage: 40 minutes"
     youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
     youcanbookme_appointment_type: jsid7321902
 
   libby-convention-60:
     person: libby
     title: "Sports massage: 60 minutes"
     youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
     youcanbookme_appointment_type: jsid3951531
