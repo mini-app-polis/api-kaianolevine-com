@@ -323,6 +323,24 @@ class SetDetail(BaseModel):
     swingstation_url: str | None = Field(
         default=None, description="The set's page on SwingStation, once published."
     )
+    location: str | None = Field(
+        default=None,
+        description="Where the set was played, as its calendar event gives it.",
+    )
+    city: str | None = Field(default=None, description="The venue's city.")
+    region: str | None = Field(
+        default=None, description="The venue's state or region, when it has one."
+    )
+    country: str | None = Field(
+        default=None, description="The venue's country (ISO 3166-1 alpha-2)."
+    )
+    time_zone: str | None = Field(
+        default=None, description="The venue's IANA time zone."
+    )
+    event_type: str | None = Field(
+        default=None,
+        description="What the set was played at: 'convention' or 'local event'.",
+    )
     tracks: list[SetTrackListItem] = Field(
         ..., description="Semantic value for tracks."
     )

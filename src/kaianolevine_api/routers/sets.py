@@ -96,6 +96,12 @@ def _list_item(row: DbSet, track_count: int) -> SetListItem:
         start_time=row.start_time,
         swingstation_set_id=row.swingstation_set_id,
         swingstation_url=row.swingstation_url,
+        location=row.location,
+        city=row.city,
+        region=row.region,
+        country=row.country,
+        time_zone=row.time_zone,
+        event_type=row.event_type,
     )
 
 
@@ -161,6 +167,12 @@ async def get_set(
         spotify_playlist_url=set_row.spotify_playlist_url,
         start_time=set_row.start_time,
         swingstation_url=set_row.swingstation_url,
+        location=set_row.location,
+        city=set_row.city,
+        region=set_row.region,
+        country=set_row.country,
+        time_zone=set_row.time_zone,
+        event_type=set_row.event_type,
         tracks=[
             _track_to_item(t, set_venue=set_row.venue, set_date=set_row.set_date)
             for t in tracks
@@ -208,8 +220,8 @@ async def get_set_tracks(
     response_model=Envelope[SetListItem],
     summary="Record where a set is published",
     description=(
-        "Records the set's Spotify playlist, resolved start time and "
-        "SwingStation set. Only the fields sent change."
+        "Records the set's Spotify playlist, resolved start time, where it "
+        "was played and its SwingStation set. Only the fields sent change."
     ),
 )
 async def record_set_publishing(
