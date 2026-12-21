@@ -73,9 +73,26 @@ types:
     form:
       rate: RATE
 
-  # A placeholder until her real booking types are settled: one massage, on
-  # her page (on a shared calendar until her own is connected).
-  libby-massage:
+  libby-convention-20:
     person: libby
-    title: Massage
-    youcanbookme_subdomain: kaianolevine
+    title: "Sports massage: 20 minutes"
+    youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
+    youcanbookme_appointment_type: jsid7335356
+
+  libby-convention-40:
+    person: libby
+    title: "Sports massage: 40 minutes"
+    youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
+    youcanbookme_appointment_type: jsid7321902
+
+  libby-convention-60:
+    person: libby
+    title: "Sports massage: 60 minutes"
+    youcanbookme_subdomain: libbylevine
+    form:
+      rate: RATE
+    youcanbookme_appointment_type: jsid3951531

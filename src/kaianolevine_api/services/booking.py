@@ -191,7 +191,7 @@ def rate_note(option: PriceOption) -> str:
     """What the owner reads about the rate: a cash booking says plainly that
     payment is to be collected; a card one says it is paid."""
     if option.amount == 0:
-        return f"PAY IN CASH: collect payment at the lesson ({option.label})"
+        return f"PAY IN CASH: collect payment at the appointment ({option.label})"
     return f"Paid by card: {format_amount(option.amount, option.currency)} ({option.label})"
 
 

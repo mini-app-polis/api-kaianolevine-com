@@ -87,15 +87,23 @@ async def test_a_general_meeting_shows_its_open_times(client, youcanbookme) -> N
     assert len(data["slots"]) == 194
 
 
-async def test_libby_s_massage_shows_only_her(client, youcanbookme) -> None:
-    response = await client.get(ROUTE.format("libby-massage"))
+async def test_libby_s_massages_show_only_her(client, youcanbookme) -> None:
+    expected = {20: 4300, 40: 8600, 60: 12800}
+    for minutes, amount in expected.items():
+        response = await client.get(ROUTE.format(f"libby-convention-{minutes}"))
 
-    assert response.status_code == 200, response.text
-    data = response.json()["data"]
-    assert data["type"]["person"] == "Libby Wooton"
-    assert data["type"]["title"] == "Massage"
-    assert "kaiano" not in response.text.lower()
-    assert data["slots"]
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        kind = data["type"]
+        assert kind["person"] == "Libby Wooton"
+        assert kind["title"] == f"Sports massage: {minutes} minutes"
+        assert kind["duration_minutes"] == minutes
+        assert kind["refund_notice_hours"] == 24
+        assert kind["late_refund_percent"] == 0
+        assert [p["id"] for p in kind["prices"]] == ["regular", "cash"]
+        assert [p["amount"] for p in kind["prices"]] == [amount, 0]
+        assert "kaiano" not in response.text.lower()
+        assert data["slots"]
 
 
 async def _set(client, rule: str, value: str, enabled: bool = True) -> None:
@@ -250,7 +258,7 @@ async def test_an_open_time_is_booked(client, youcanbookme, challenge) -> None:
         {"id": "EMAIL", "value": "ann@example.com"},
         {
             "id": "RATE",
-            "value": "PAY IN CASH: collect payment at the lesson (Pay in cash)",
+            "value": "PAY IN CASH: collect payment at the appointment (Pay in cash)",
         },
     ]
 

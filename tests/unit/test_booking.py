@@ -227,13 +227,16 @@ def test_the_general_meeting_type_is_its_own_page() -> None:
     )
 
 
-def test_libby_s_massage_is_hers_alone() -> None:
+def test_libby_s_massages_are_hers_alone_on_one_page() -> None:
     config = load_config()
-    kind = config.types["libby-massage"]
-    assert kind.person == "libby"
-    assert kind.youcanbookme_subdomain == "kaianolevine"
+    kinds = [config.types[f"libby-convention-{m}"] for m in (20, 40, 60)]
+    assert {k.person for k in kinds} == {"libby"}
+    assert {k.youcanbookme_subdomain for k in kinds} == {"libbylevine"}
+    assert len({k.youcanbookme_appointment_type for k in kinds}) == 3
+    assert all(k.youcanbookme_appointment_type for k in kinds)
+    assert {k.form.rate for k in kinds} == {"RATE"}
     assert config.people["libby"].display_name == "Libby Wooton"
-    assert "Kaiano" not in kind.title
+    assert all("Kaiano" not in k.title for k in kinds)
 
 
 def test_each_rule_has_its_own_flag() -> None:
