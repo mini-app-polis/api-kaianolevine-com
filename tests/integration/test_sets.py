@@ -236,6 +236,37 @@ async def test_set_publishing_is_recorded_field_by_field_and_listed(client) -> N
     assert detail["start_time"] == "20:30:00"
 
 
+async def test_where_a_set_was_played_is_recorded_and_read_back(client) -> None:
+    set_id = await _ingest_set(
+        client,
+        set_date="2026-11-21",
+        venue="Placed Convention",
+        source_file="2026-11-21 Placed Convention.csv",
+        tracks=[_track(play_order=1, title="Song", artist="Artist")],
+    )
+    place = {
+        "location": "Hyatt Regency Dulles",
+        "city": "Herndon",
+        "region": "VA",
+        "country": "US",
+        "time_zone": "America/New_York",
+        "event_type": "convention",
+    }
+
+    resp = await client.post(f"/v1/sets/{set_id}/publishing", json=place)
+    assert resp.status_code == 200, resp.text
+    later = await client.post(
+        f"/v1/sets/{set_id}/publishing", json={"start_time": "14:30:00"}
+    )
+
+    data = later.json()["data"]
+    assert {k: data[k] for k in place} == place
+    listed = (await client.get("/v1/sets?venue=Placed Convention")).json()["data"]
+    assert {k: listed[0][k] for k in place} == place
+    detail = (await client.get(f"/v1/sets/{set_id}")).json()["data"]
+    assert {k: detail[k] for k in place} == place
+
+
 async def test_set_publishing_for_an_unknown_set_is_a_404(client) -> None:
     resp = await client.post(
         f"/v1/sets/{uuid.uuid4()}/publishing", json={"start_time": "20:00:00"}

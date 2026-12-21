@@ -60,6 +60,13 @@ class Set(Base):
     start_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
     swingstation_set_id: Mapped[str | None] = mapped_column(String, nullable=True)
     swingstation_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Where the set was played, from its calendar event (migration 138).
+    location: Mapped[str | None] = mapped_column(String, nullable=True)
+    city: Mapped[str | None] = mapped_column(String, nullable=True)
+    region: Mapped[str | None] = mapped_column(String, nullable=True)
+    country: Mapped[str | None] = mapped_column(String, nullable=True)
+    time_zone: Mapped[str | None] = mapped_column(String, nullable=True)
+    event_type: Mapped[str | None] = mapped_column(String, nullable=True)
 
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
