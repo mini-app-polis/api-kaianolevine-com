@@ -12,9 +12,10 @@ What the drainer does with a kept message:
 
 - **Packs embed-only messages.** Consecutive messages for one channel made
   of embeds alone go out together, up to Discord's ten embeds and its 6000
-  characters across them, under the webhook's own name (each message's
-  ``username`` is left off; each embed keeps its title and footer, so its
-  sender stays visible). A message with text content, a GitHub payload, or a
+  characters across them. A pack whose messages all name one sender goes
+  out under that ``username``; a pack of several senders goes under the
+  webhook's own name, and each embed keeps its title and footer, so its
+  sender stays visible. A message with text content, a GitHub payload, or a
   message that was part of a refused pack is sent on its own.
 - **Says when it is late.** A message sent more than
   ``DISCORD_LATE_AFTER_SECS`` after it arrived carries the time it arrived:
@@ -357,6 +358,20 @@ def summary_message(payload: dict[str, Any], settings: Settings) -> dict[str, An
     }
 
 
+def _shared_sender(unit: Sequence[_Row]) -> dict[str, Any]:
+    """The ``username`` every message in ``unit`` names, when they name one.
+
+    Empty when the messages name different senders, or none: the pack then
+    posts under the webhook's own name.
+    """
+    names = {(row.payload or {}).get("username") for row in unit}
+    if len(names) == 1:
+        (name,) = names
+        if isinstance(name, str) and name:
+            return {"username": name}
+    return {}
+
+
 async def _send(settings: Settings, unit: list[_Row]) -> Outcome:
     """Try one message made of ``unit``'s rows."""
     now = _utcnow()
@@ -380,6 +395,7 @@ async def _send(settings: Settings, unit: list[_Row]) -> Outcome:
     else:
         context = "outbox/packed"
         payload = {
+            **_shared_sender(unit),
             "embeds": [
                 embed
                 for row in unit
@@ -389,7 +405,7 @@ async def _send(settings: Settings, unit: list[_Row]) -> Outcome:
                     now,
                     after,
                 )["embeds"]
-            ]
+            ],
         }
     return await discord.attempt_message(
         settings=settings,
