@@ -1,3 +1,15 @@
+# [2.132.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.131.0...v2.132.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.30.0 ([a01bd92](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a01bd92dc0cdd8ac6f00dbd687655aa5445d5852))
+
+
+### Features
+
+* **sets:** store where each set was played: location, city, region, country, time zone and event type ([92f336a](https://github.com/mini-app-polis/api-kaianolevine-com/commit/92f336ad2af37c280f1c06436f55c07746303786))
+
 # [2.131.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.130.0...v2.131.0) (2026-12-20)
 
 
