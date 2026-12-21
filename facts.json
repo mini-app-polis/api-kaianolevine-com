@@ -8,10 +8,10 @@
       "as_of": "2026-12-16"
     },
     "test_functions": {
-      "value": 1899,
+      "value": 1901,
       "description": "Test functions in the test suites (def test_*, each parametrized function once)",
       "source": "matches: tests/**/test_*.py /(?m)^\\s*(?:async\\s+)?def test_\\w+/",
-      "as_of": "2026-12-20"
+      "as_of": "2026-12-21"
     }
   }
 }

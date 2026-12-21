@@ -146,9 +146,9 @@ async def test_held_channel_queues_then_drains_with_a_late_label(
 
     content, packed = (_body(c) for c in runs.calls[1:])
     assert content["content"].startswith("first\n-# Sent late: queued at <t:")
-    # The two embed-only reports went as one message, under the webhook's
-    # own name, each embed keeping its title and footer and gaining its time.
-    assert "username" not in packed
+    # The two embed-only reports went as one message, under their sender's
+    # name, each embed keeping its title and footer and gaining its time.
+    assert packed["username"] == "db-ops"  # one sender: its name is kept
     assert [e["title"] for e in packed["embeds"]] == ["db-ops · a", "db-ops · b"]
     assert all(e["footer"]["text"] for e in packed["embeds"])
     assert all(e["timestamp"] for e in packed["embeds"])
@@ -559,6 +559,45 @@ def _kept(payload: dict[str, Any], attempts: int = 0) -> _Row:
         attempts=attempts,
         created_at=dt.datetime.now(dt.UTC),
     )
+
+
+@respx.mock
+async def test_a_pack_from_one_sender_keeps_its_name(channels, maker) -> None:
+    """A held run report posts as its cog, not under the webhook's name."""
+    runs = respx.post(RUNS_URL).mock(return_value=Response(204))
+    async with maker() as session:
+        for title in ("a", "b"):
+            await discord_outbox.enqueue(
+                session,
+                channel="runs",
+                caller="t",
+                payload={"username": "music-history-cog", "embeds": [{"title": title}]},
+            )
+
+    await discord_outbox.drain_once(channels, maker)
+
+    [call] = runs.calls
+    assert _body(call)["username"] == "music-history-cog"
+    assert [e["title"] for e in _body(call)["embeds"]] == ["a", "b"]
+
+
+@respx.mock
+async def test_a_pack_from_several_senders_names_none(channels, maker) -> None:
+    runs = respx.post(RUNS_URL).mock(return_value=Response(204))
+    async with maker() as session:
+        for sender in ("music-history-cog", "evaluator-cog"):
+            await discord_outbox.enqueue(
+                session,
+                channel="runs",
+                caller="t",
+                payload={"username": sender, "embeds": [{"title": sender}]},
+            )
+
+    await discord_outbox.drain_once(channels, maker)
+
+    [call] = runs.calls
+    assert "username" not in _body(call)
+    assert len(_body(call)["embeds"]) == 2
 
 
 def test_packs_up_to_ten_embeds() -> None:
