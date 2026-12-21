@@ -1,3 +1,10 @@
+## [2.133.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.0...v2.133.1) (2026-12-21)
+
+### Bug Fixes
+
+* **deps:** bump miniapppolis-common-utils to 9.31.2 ([a7b981d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/a7b981d3f5d1dedd81d16637738f7d65f94fd1c9))
+* **discord:** post a held pack under its sender's name when every message shares one ([28a4fca](https://github.com/mini-app-polis/api-kaianolevine-com/commit/28a4fca89b97f2c994752b7f0c6dbbdd3eb8b68b))
+
 # [2.133.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.132.2...v2.133.0) (2026-12-21)
 
 ### Features
