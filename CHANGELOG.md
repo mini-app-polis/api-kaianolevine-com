@@ -1,3 +1,10 @@
+# [2.133.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.132.2...v2.133.0) (2026-12-21)
+
+### Features
+
+* **booking:** replace Libby's placeholder with her sports massage types ([adfb18e](https://github.com/mini-app-polis/api-kaianolevine-com/commit/adfb18e35ab1674f519e0c39caf68f0ee8e9e7e2))
+* **booking:** show Libby's rate on her bookings and word the cash note for any appointment ([e7de6a8](https://github.com/mini-app-polis/api-kaianolevine-com/commit/e7de6a83e39b40a27e3d6c586ac5577d5a819261))
+
 ## [2.132.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.132.1...v2.132.2) (2026-12-21)
 
 ### Bug Fixes
