@@ -1,3 +1,9 @@
+## [2.133.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.1...v2.133.2) (2026-12-22)
+
+### Bug Fixes
+
+* **playlists:** write only new or changed playlists on ingest ([581155d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/581155d5917eac7c9ef624229cd565794946d2bd))
+
 ## [2.133.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.0...v2.133.1) (2026-12-21)
 
 ### Bug Fixes
