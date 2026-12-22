@@ -102,6 +102,13 @@ def _failed_tests(at: dt.datetime) -> list[dict]:
     ]
 
 
+def _failed_verify(at: dt.datetime) -> list[dict]:
+    return [
+        *_released(at)[:-1],
+        _job("pipeline / verify / verify", "failure", at, 30),
+    ]
+
+
 async def _post(client: AsyncClient, payload: dict):
     body = json.dumps(payload).encode("utf-8")
     digest = hmac.new(SECRET.encode("utf-8"), body, hashlib.sha256).hexdigest()
@@ -275,7 +282,7 @@ async def test_delivery_figures_for_public_repositories(
     broke = start + dt.timedelta(hours=1)
     restored = start + dt.timedelta(hours=4)
     _jobs(1, _released(released))
-    _jobs(2, _failed_tests(broke))
+    _jobs(2, _failed_verify(broke))
     _jobs(3, _released(restored))
     _jobs(4, _failed_tests(restored), attempt=1)
     respx.get(
@@ -301,14 +308,15 @@ async def test_delivery_figures_for_public_repositories(
     assert [r["name"] for r in body["repositories"]] == ["watcher-cog"]
     repo = body["repositories"][0]
     assert repo["runs"] == 3
-    assert repo["deployments"] == 2
+    assert repo["deployments"] == 3
     assert repo["verified_releases"] == 2
     assert repo["deployments_per_week"] == 2.0
-    assert repo["change_failure_rate"] == 0
+    assert repo["change_failure_rate"] == pytest.approx(1 / 3, abs=0.001)
     assert repo["time_to_restore_secs"] == 3 * 3600
+    assert repo["restores"] == 1
     assert repo["failing_streak"] == 0
     unit = next(s for s in repo["stages"] if s["stage"] == "stages / unit")
-    assert (unit["runs"], unit["failures"]) == (4, 2)
+    assert (unit["runs"], unit["failures"]) == (4, 1)
     # The private repository's failing main counts toward the alarm.
     assert published.await_args.args[0][-1]["Value"] == 1.0
 

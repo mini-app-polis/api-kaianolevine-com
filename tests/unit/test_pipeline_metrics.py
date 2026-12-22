@@ -201,8 +201,8 @@ def _run(
 def test_delivery_figures() -> None:
     runs = [
         _run(0, "success", deployed=True, verified=True, lead=3600),
-        _run(1, "failure"),  # tests failed on main: restore starts here
-        _run(2, "failure", deployed=True),  # deployed, verify failed
+        _run(1, "failure"),  # tests failed, nothing deployed
+        _run(2, "failure", deployed=True),  # verify failed: recovery starts here
         _run(5, "success", deployed=True, verified=True, lead=7200),  # restored
         _run(6, "success"),  # nothing released
         _run(7, "cancelled"),
@@ -216,10 +216,25 @@ def test_delivery_figures() -> None:
     assert figures["deployments_per_week"] == 1.0
     assert figures["lead_time_secs"] == 5400
     assert figures["change_failure_rate"] == pytest.approx(1 / 3, abs=0.001)
-    assert figures["time_to_restore_secs"] == 4 * 3600
+    assert figures["time_to_restore_secs"] == 3 * 3600
     assert figures["restores"] == 1
     assert figures["failing_since"] is None
     assert figures["failing_streak"] == 0
+
+
+def test_a_failure_that_never_deployed_is_not_a_recovery() -> None:
+    runs = [
+        _run(0, "success", deployed=True, verified=True),
+        _run(1, "failure"),
+        _run(3, "success", deployed=True, verified=True),
+    ]
+
+    figures = pm.delivery(runs, days=30)
+
+    assert figures["restores"] == 0
+    assert figures["time_to_restore_secs"] is None
+    assert figures["change_failure_rate"] == 0
+    assert figures["failing_since"] is None
 
 
 def test_delivery_while_main_is_failing() -> None:
