@@ -84,7 +84,17 @@ async def ingest_tidal_playlists(
             tbl.c.owner_id,
         ).where(tbl.c.id.in_([pl.id for pl in payload.playlists]))
     )
-    stored: dict[str, tuple[Any, ...]] = {row.id: tuple(row)[1:] for row in rows}
+    stored: dict[str, tuple[Any, ...]] = {
+        row.id: (
+            row.last_modified_at,
+            row.name,
+            row.public,
+            row.tracks_total,
+            row.url,
+            row.owner_id,
+        )
+        for row in rows
+    }
 
     upserted = 0
     unchanged = 0
