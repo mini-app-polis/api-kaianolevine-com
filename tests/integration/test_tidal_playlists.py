@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from kaianolevine_api.services.activity import Recorder
+
 
 def _pl(
     pid: str,
@@ -97,3 +99,29 @@ async def test_spotify_and_tidal_playlists_are_kept_apart(client) -> None:
 async def test_unknown_fields_are_refused(client) -> None:
     resp = await _post(client, {**_pl("x", "X"), "snapshot_id": "s"})
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_only_changed_playlists_are_written(client, monkeypatch) -> None:
+    """An unchanged playlist issues no write, so nothing reaches the feed."""
+    writes: list[str] = []
+    record = Recorder.record
+
+    def spy(self, table, op):
+        writes.append(table)
+        record(self, table, op)
+
+    monkeypatch.setattr(Recorder, "record", spy)
+    first, second = _pl("w1", "One"), _pl("w2", "Two")
+    await _post(client, first, second)
+    assert writes.count("tidal_playlists") == 2
+
+    writes.clear()
+    resp = await _post(client, first, second)
+    assert resp.json()["data"] == {"upserted": 0, "unchanged": 2}
+    assert "tidal_playlists" not in writes
+
+    changed = _pl("w2", "Two", last_modified_at="2026-12-13T01:00:00Z")
+    resp = await _post(client, first, changed)
+    assert resp.json()["data"] == {"upserted": 1, "unchanged": 1}
+    assert writes.count("tidal_playlists") == 1
