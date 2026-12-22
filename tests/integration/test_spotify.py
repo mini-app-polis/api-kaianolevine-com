@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from kaianolevine_api.services.activity import Recorder
+
 
 def _pl(
     pid: str,
@@ -150,3 +152,33 @@ async def test_spotify_playlists_upsert_same_playlist_id_same_snapshot_unchanged
 
     r2 = await client.post("/v1/spotify/playlists", json={"playlists": [pl]})
     assert r2.json()["data"] == {"upserted": 0, "unchanged": 1}
+
+
+@pytest.mark.asyncio
+async def test_only_changed_playlists_are_written(client, monkeypatch) -> None:
+    """An unchanged playlist issues no write, so nothing reaches the feed."""
+    writes: list[str] = []
+    record = Recorder.record
+
+    def spy(self, table, op):
+        writes.append(table)
+        record(self, table, op)
+
+    monkeypatch.setattr(Recorder, "record", spy)
+    first, second = _pl("w1", "One"), _pl("w2", "Two")
+    await client.post("/v1/spotify/playlists", json={"playlists": [first, second]})
+    assert writes.count("spotify_playlists") == 2
+
+    writes.clear()
+    resp = await client.post(
+        "/v1/spotify/playlists", json={"playlists": [first, second]}
+    )
+    assert resp.json()["data"] == {"upserted": 0, "unchanged": 2}
+    assert "spotify_playlists" not in writes
+
+    changed = _pl("w2", "Two", snapshot_id="snap-2")
+    resp = await client.post(
+        "/v1/spotify/playlists", json={"playlists": [first, changed]}
+    )
+    assert resp.json()["data"] == {"upserted": 1, "unchanged": 1}
+    assert writes.count("spotify_playlists") == 1

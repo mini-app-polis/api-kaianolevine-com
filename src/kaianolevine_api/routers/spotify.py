@@ -64,7 +64,7 @@ async def list_spotify_playlists(
     "/spotify/playlists",
     response_model=Envelope[SpotifyPlaylistsIngestResponse],
     summary="Ingest Spotify playlist snapshot",
-    description="Upsert playlists; rows are updated only when snapshot_id changes.",
+    description="Upsert playlists; rows are written only when new or snapshot_id changes.",
 )
 async def ingest_spotify_playlists(
     payload: SpotifyPlaylistsIngest = Body(..., embed=False),
@@ -75,10 +75,23 @@ async def ingest_spotify_playlists(
     _ = owner_id_principal.subject
     tbl = DbSpotifyPlaylist.__table__
 
+    # Compared before writing, so a snapshot that changes nothing issues no
+    # writes. The upsert keeps its own guard for a concurrent ingest.
+    rows = await session.execute(
+        select(tbl.c.id, tbl.c.snapshot_id).where(
+            tbl.c.id.in_([pl.id for pl in payload.playlists])
+        )
+    )
+    stored: dict[str, str | None] = {row.id: row.snapshot_id for row in rows}
+
     upserted = 0
     unchanged = 0
 
     for pl in payload.playlists:
+        if pl.id in stored and stored[pl.id] == pl.snapshot_id:
+            unchanged += 1
+            continue
+        stored[pl.id] = pl.snapshot_id
         insert_stmt = pg_insert(DbSpotifyPlaylist).values(
             id=pl.id,
             name=pl.name,

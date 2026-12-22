@@ -60,8 +60,8 @@ async def list_tidal_playlists(
     response_model=Envelope[TidalPlaylistsIngestResponse],
     summary="Ingest TIDAL playlist snapshot",
     description=(
-        "Upsert playlists; a row is updated only when its last_modified_at, "
-        "name, visibility or item count changes."
+        "Upsert playlists; a row is written only when new or its "
+        "last_modified_at, name, visibility, item count, url or owner changes."
     ),
 )
 async def ingest_tidal_playlists(
@@ -71,9 +71,36 @@ async def ingest_tidal_playlists(
 ) -> Envelope[TidalPlaylistsIngestResponse]:
     """Upsert TIDAL playlist snapshots."""
     tbl = DbTidalPlaylist.__table__
+    # Compared before writing, so a snapshot that changes nothing issues no
+    # writes. The upsert keeps its own guard for a concurrent ingest.
+    rows = await session.execute(
+        select(
+            tbl.c.id,
+            tbl.c.last_modified_at,
+            tbl.c.name,
+            tbl.c.public,
+            tbl.c.tracks_total,
+            tbl.c.url,
+            tbl.c.owner_id,
+        ).where(tbl.c.id.in_([pl.id for pl in payload.playlists]))
+    )
+    stored: dict[str, tuple[Any, ...]] = {row.id: tuple(row)[1:] for row in rows}
+
     upserted = 0
     unchanged = 0
     for pl in payload.playlists:
+        incoming = (
+            pl.last_modified_at,
+            pl.name,
+            pl.public,
+            pl.tracks_total,
+            pl.url,
+            pl.owner_id,
+        )
+        if stored.get(pl.id) == incoming:
+            unchanged += 1
+            continue
+        stored[pl.id] = incoming
         insert_stmt = pg_insert(DbTidalPlaylist).values(
             id=pl.id,
             name=pl.name,
