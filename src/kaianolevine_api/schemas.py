@@ -1857,7 +1857,10 @@ class PipelineRepoDelivery(BaseModel):
     time_to_restore_secs: int | None = Field(
         None,
         ge=0,
-        description="Median time from a failed run on main to the next verified release.",
+        description=(
+            "Failed deployment recovery time: median time from a deployment that "
+            "did not verify to the next verified release."
+        ),
     )
     restores: int = Field(..., ge=0, description="Restores the median is taken over.")
     failing_streak: int = Field(

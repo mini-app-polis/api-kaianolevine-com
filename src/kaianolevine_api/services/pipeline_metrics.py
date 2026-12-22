@@ -36,8 +36,10 @@ its own (``stages / unit``, ``stages / integration``).
   ``verify`` passing; the figure is the median over the window's releases.
 - change failure rate: deployed runs that did not verify, over deployed
   runs.
-- time to restore: from the first failing run on ``main`` after a verified
-  release to the next verified release; the figure is the median.
+- time to restore (DORA's failed deployment recovery time): from the first
+  deployed run that did not verify to the next verified release; the figure
+  is the median. A run that failed before it deployed changed nothing in
+  production, so it starts no recovery; the failing streak covers it.
 
 ``main`` failing streaks are published to CloudWatch for the alarm in infra,
 with each stage's duration and outcome (:func:`metric_data`). Recorded and
@@ -423,14 +425,18 @@ def delivery(runs: Sequence[RunLike], *, days: int) -> dict[str, Any]:
 
     restores: list[float] = []
     failing_since: dt.datetime | None = None
+    deployment_failed_at: dt.datetime | None = None
     for run in runs:
         if run.verified:
-            if failing_since is not None:
+            if deployment_failed_at is not None:
                 restored = run.verified_at or run.completed_at
-                restores.append((restored - failing_since).total_seconds())
-                failing_since = None
-        elif run.conclusion in FAILING and failing_since is None:
+                restores.append((restored - deployment_failed_at).total_seconds())
+            failing_since = deployment_failed_at = None
+            continue
+        if run.conclusion in FAILING and failing_since is None:
             failing_since = run.completed_at
+        if run.deployed and deployment_failed_at is None:
+            deployment_failed_at = run.completed_at
 
     return {
         "runs": len(runs),

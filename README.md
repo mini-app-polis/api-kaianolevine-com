@@ -516,7 +516,7 @@ over its window:
 | Deployment frequency | verified releases per week: runs whose `verify` stage passed (`deploy` runs on `main` only when `release` published) |
 | Lead time for changes | per verified release, the median time from each commit it shipped (GitHub's compare against the last verified release) to `verify` passing; the median over the window |
 | Change failure rate | runs that deployed (any `deploy` job ran) and did not verify, over runs that deployed |
-| Time to restore | from the first failing run on `main` after a verified release to the next verified release; the median |
+| Time to restore (DORA's failed deployment recovery time) | from the first deployed run that did not verify to the next verified release; the median. A run that failed before it deployed starts no recovery |
 
 Each recorded run publishes to CloudWatch, namespace `MiniAppPolis/Pipeline`,
 with the API's producer key: `StageDuration` and `StageFailed` per stage
