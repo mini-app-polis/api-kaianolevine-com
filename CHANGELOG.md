@@ -1,3 +1,9 @@
+## [2.133.5](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.4...v2.133.5) (2026-12-23)
+
+### Bug Fixes
+
+* **playlists:** drop playlists deleted on Spotify or TIDAL from the saved list ([3664d04](https://github.com/mini-app-polis/api-kaianolevine-com/commit/3664d04869604a87c88ecf237912754cbd8f4091))
+
 ## [2.133.4](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.3...v2.133.4) (2026-12-23)
 
 ### Bug Fixes
