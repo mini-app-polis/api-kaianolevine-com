@@ -1,3 +1,9 @@
+## [2.133.4](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.3...v2.133.4) (2026-12-23)
+
+### Bug Fixes
+
+* **sets:** record the New Year's Eve late-night set under December 31 ([72ed1e1](https://github.com/mini-app-polis/api-kaianolevine-com/commit/72ed1e158200c78b4e1f5ea1cff83cf92d0e635a))
+
 ## [2.133.3](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.2...v2.133.3) (2026-12-22)
 
 ### Bug Fixes
