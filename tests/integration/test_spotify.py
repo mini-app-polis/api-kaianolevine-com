@@ -182,3 +182,20 @@ async def test_only_changed_playlists_are_written(client, monkeypatch) -> None:
     )
     assert resp.json()["data"] == {"upserted": 1, "unchanged": 1}
     assert writes.count("spotify_playlists") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_playlist_deleted_on_spotify_leaves_the_list(client) -> None:
+    async def send(*playlists: dict) -> list[str]:
+        post = await client.post(
+            "/v1/spotify/playlists", json={"playlists": list(playlists)}
+        )
+        assert post.status_code == 200
+        listed = await client.get("/v1/spotify/playlists")
+        return [p["name"] for p in listed.json()["data"]]
+
+    kept, deleted = _pl("p1", "Kept"), _pl("p2", "Deleted")
+    assert await send(kept, deleted) == ["Deleted", "Kept"]
+    assert await send(kept) == ["Kept"]
+    # An empty list is a failed read, not an account with no playlists.
+    assert await send() == ["Kept"]
