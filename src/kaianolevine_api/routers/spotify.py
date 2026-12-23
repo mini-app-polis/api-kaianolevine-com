@@ -4,7 +4,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Body, Depends
 from identity.types import Principal
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,24 +64,24 @@ async def list_spotify_playlists(
     "/spotify/playlists",
     response_model=Envelope[SpotifyPlaylistsIngestResponse],
     summary="Ingest Spotify playlist snapshot",
-    description="Upsert playlists; rows are written only when new or snapshot_id changes.",
+    description=(
+        "The account's whole playlist list: upserted, written only when new or "
+        "snapshot_id changes, and stored playlists it leaves out are removed. "
+        "An empty list removes nothing."
+    ),
 )
 async def ingest_spotify_playlists(
     payload: SpotifyPlaylistsIngest = Body(..., embed=False),
     owner_id_principal: Principal = Depends(require_scope("catalog.sets.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[SpotifyPlaylistsIngestResponse]:
-    """Upsert Spotify playlist snapshots from ingest payloads."""
+    """Store the Spotify account's playlists as they are now."""
     _ = owner_id_principal.subject
     tbl = DbSpotifyPlaylist.__table__
 
     # Compared before writing, so a snapshot that changes nothing issues no
     # writes. The upsert keeps its own guard for a concurrent ingest.
-    rows = await session.execute(
-        select(tbl.c.id, tbl.c.snapshot_id).where(
-            tbl.c.id.in_([pl.id for pl in payload.playlists])
-        )
-    )
+    rows = await session.execute(select(tbl.c.id, tbl.c.snapshot_id))
     stored: dict[str, str | None] = {row.id: row.snapshot_id for row in rows}
 
     upserted = 0
@@ -130,6 +130,12 @@ async def ingest_spotify_playlists(
             upserted += 1
         else:
             unchanged += 1
+
+    # The payload is the whole account, so what it leaves out was deleted. An
+    # empty one is taken as a failed read, not an empty account.
+    gone = stored.keys() - {pl.id for pl in payload.playlists}
+    if gone and payload.playlists:
+        await session.execute(delete(DbSpotifyPlaylist).where(tbl.c.id.in_(gone)))
 
     await session.commit()
     data = SpotifyPlaylistsIngestResponse(upserted=upserted, unchanged=unchanged)

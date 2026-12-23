@@ -4,7 +4,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Body, Depends
 from identity.types import Principal
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,7 +61,9 @@ async def list_tidal_playlists(
     summary="Ingest TIDAL playlist snapshot",
     description=(
         "Upsert playlists; a row is written only when new or its "
-        "last_modified_at, name, visibility, item count, url or owner changes."
+        "last_modified_at, name, visibility, item count, url or owner changes. "
+        "The list is the account's whole one: stored playlists it leaves out are "
+        "removed. An empty list removes nothing."
     ),
 )
 async def ingest_tidal_playlists(
@@ -69,7 +71,7 @@ async def ingest_tidal_playlists(
     _principal: Principal = Depends(require_scope("catalog.sets.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[TidalPlaylistsIngestResponse]:
-    """Upsert TIDAL playlist snapshots."""
+    """Store the TIDAL account's playlists as they are now."""
     tbl = DbTidalPlaylist.__table__
     # Compared before writing, so a snapshot that changes nothing issues no
     # writes. The upsert keeps its own guard for a concurrent ingest.
@@ -82,7 +84,7 @@ async def ingest_tidal_playlists(
             tbl.c.tracks_total,
             tbl.c.url,
             tbl.c.owner_id,
-        ).where(tbl.c.id.in_([pl.id for pl in payload.playlists]))
+        )
     )
     stored: dict[str, tuple[Any, ...]] = {
         row.id: (
@@ -149,6 +151,12 @@ async def ingest_tidal_playlists(
             upserted += 1
         else:
             unchanged += 1
+
+    # The payload is the whole account, so what it leaves out was deleted. An
+    # empty one is taken as a failed read, not an empty account.
+    gone = stored.keys() - {pl.id for pl in payload.playlists}
+    if gone and payload.playlists:
+        await session.execute(delete(DbTidalPlaylist).where(tbl.c.id.in_(gone)))
 
     await session.commit()
     data = TidalPlaylistsIngestResponse(upserted=upserted, unchanged=unchanged)
