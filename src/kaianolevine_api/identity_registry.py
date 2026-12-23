@@ -270,15 +270,20 @@ MACHINES: tuple[Machine, ...] = (
     # (ecosystem-standards ADR-0019). Its key is an organization secret,
     # REVIEWER_API_KEY. It records each review and command run and reads the
     # month's spend, which caps it, and a pull request's last reviewed
-    # commit. It holds its own role and nothing else, notifier included: a
-    # run it skips is reported on the pull request and in its record.
+    # commit. It records its reviews of existing code the same way (ADR-0021
+    # there), reads their results back, and files each as one board task, so
+    # it owns the codebase-review source and holds task-filer, which can ask
+    # for a task and nothing else. Not notifier: a run it skips is reported
+    # on the pull request and in its record.
     Machine(
         name="reviewer",
-        roles=("code-reviewer",),
+        roles=("code-reviewer", "task-filer"),
         notes=(
             "POST /v1/reviews/runs (a run's record); GET /v1/reviews/spend, "
-            "/v1/reviews/last-reviewed-commit."
+            "/v1/reviews/last-reviewed-commit, /v1/reviews/codebase and "
+            "/v1/reviews/codebase/{scope}; POST /v1/tasks (a codebase review)."
         ),
+        task_sources=("codebase-review",),
     ),
     # task-refiner-cog reads a task and the code it names, and proposes what
     # the task should say. It hands the proposal back through this API and

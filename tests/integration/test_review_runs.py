@@ -181,7 +181,13 @@ async def test_the_months_spend_counts_this_months_reviews_by_kind(
     )
 
     spend = (await client.get("/v1/reviews/spend")).json()["data"]
-    assert spend["runs"] == {"agent": 1, "promote": 2, "command": 1, "harvest": 0}
+    assert spend["runs"] == {
+        "agent": 1,
+        "promote": 2,
+        "command": 1,
+        "harvest": 0,
+        "codebase": 0,
+    }
     assert spend["cost_usd"] == pytest.approx(0.8)
     assert len(spend["month"]) == 7
 
@@ -207,7 +213,7 @@ async def test_the_month_starts_at_midnight_utc_on_the_first(
 
 async def test_an_empty_month_spends_nothing(client) -> None:
     spend = (await client.get("/v1/reviews/spend")).json()["data"]
-    assert spend["runs"] == {"agent": 0, "promote": 0, "command": 0, "harvest": 0}
+    assert set(spend["runs"].values()) == {0}
     assert spend["cost_usd"] == 0
 
 
@@ -258,6 +264,143 @@ async def test_the_table_requires_a_pull_request_except_for_a_harvest(
         )
     )
     await db_session.commit()
+
+
+# ── codebase reviews ──────────────────────────────────────────────────────
+
+RESULT = {
+    "kind": "finding",
+    "lens": "functionality",
+    "title": "A set with no venue is dropped",
+    "detail": "It is skipped with no record. Report it.",
+    "path": "src/a.py",
+    "line": 12,
+}
+CODEBASE = {
+    "repository": "watcher-cog",
+    "kind": "codebase",
+    "outcome": "reviewed",
+    "cost_usd": 4.5,
+    "last_commit": SHA_A,
+    "results": [RESULT, {**RESULT, "kind": "improvement", "path": None, "line": None}],
+}
+
+
+async def _review(client, **changes) -> dict:
+    response = await client.post("/v1/reviews/runs", json={**CODEBASE, **changes})
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+async def _of(client, scope: str, **params) -> list[dict]:
+    response = await client.get(f"/v1/reviews/codebase/{scope}", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+async def test_a_codebase_review_keeps_its_results_in_order(client) -> None:
+    run = await _review(client)
+    assert run["pull_request"] is None
+    assert run["results"] == CODEBASE["results"]
+    assert await _of(client, "watcher-cog") == [run]
+
+
+async def test_an_ecosystem_review_covers_no_one_commit(client) -> None:
+    suggestion = {**RESULT, "kind": "suggestion", "path": None, "line": None}
+    await _review(
+        client, repository="ecosystem", last_commit=None, results=[suggestion]
+    )
+    assert len(await _of(client, "ecosystem")) == 1
+
+
+async def test_a_scopes_reviews_are_newest_first_and_limited(client) -> None:
+    first = await _review(client)
+    second = await _review(client, last_commit=SHA_B, results=[])
+    await _review(client, repository="infra")
+    await _review(
+        client,
+        outcome="skipped",
+        reason="monthly cap",
+        cost_usd=None,
+        last_commit=None,
+        results=None,
+    )
+    ids = [r["id"] for r in await _of(client, "watcher-cog")]
+    assert ids == [second["id"], first["id"]]
+    assert len(await _of(client, "watcher-cog", limit=1)) == 1
+    assert await _of(client, "db-ops") == []
+
+
+async def test_each_scopes_last_review_is_listed_longest_ago_first(client) -> None:
+    await _review(client)
+    infra = await _review(client, repository="infra")
+    again = await _review(client, last_commit=SHA_B)
+    # A pull request's review is not a review of the repository's code.
+    await _record(client, repository="db-ops")
+
+    response = await client.get("/v1/reviews/codebase")
+    assert response.status_code == 200, response.text
+    reviewed = response.json()["data"]
+    assert [(r["scope"], r["review_id"]) for r in reviewed] == [
+        ("infra", infra["id"]),
+        ("watcher-cog", again["id"]),
+    ]
+    assert reviewed[1]["commit"] == SHA_B
+    assert "results" not in reviewed[0]
+
+
+async def test_codebase_reviews_are_spent_apart_from_pull_requests(client) -> None:
+    await _record(client, cost_usd=0.25)
+    await _review(client, cost_usd=4.5)
+    spend = (await client.get("/v1/reviews/spend")).json()["data"]
+    assert spend["runs"]["codebase"] == 1
+    assert spend["cost_usd"] == pytest.approx(0.25)
+    assert spend["codebase_cost_usd"] == pytest.approx(4.5)
+
+
+async def test_a_codebase_review_is_not_a_pull_requests_last_commit(client) -> None:
+    await _review(client)
+    assert (await _last(client))["commit"] is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pull_request": 3},
+        {"last_commit": None},
+        {"results": None},
+        {"results": [{**RESULT, "kind": "nit"}]},
+        {"results": [{**RESULT, "severity": "WARN"}]},
+        {"outcome": "skipped", "reason": "cap", "cost_usd": None},
+    ],
+)
+async def test_a_malformed_codebase_review_is_refused(client, changes) -> None:
+    response = await client.post("/v1/reviews/runs", json={**CODEBASE, **changes})
+    assert response.status_code == 422, response.text
+
+
+async def test_a_pull_request_review_may_not_carry_results(client) -> None:
+    response = await client.post(
+        "/v1/reviews/runs", json={**REVIEW, "results": [RESULT]}
+    )
+    assert response.status_code == 422
+
+
+async def test_the_table_holds_the_codebase_rules_too(
+    db_session: AsyncSession,
+) -> None:
+    for columns, values in (
+        ("kind, results", "'harvest', '[]'"),
+        ("kind", "'codebase'"),
+    ):
+        with pytest.raises(IntegrityError):
+            await db_session.execute(
+                text(
+                    f"INSERT INTO code_review_runs (repository, outcome, cost_usd, "
+                    f"{columns}) VALUES ('r', 'reviewed', 0, {values})"
+                )
+            )
+        await db_session.rollback()
 
 
 # ── the last reviewed commit ──────────────────────────────────────────────
@@ -319,12 +462,16 @@ async def test_the_reviewer_role_may_record_and_read(role_client) -> None:
                 params={"repository": "watcher-cog", "pull_request": 12},
             )
         ).status_code == 200
+        assert (await reviewer.get("/v1/reviews/codebase")).status_code == 200
+        assert (await reviewer.get("/v1/reviews/codebase/infra")).status_code == 200
 
 
 async def test_other_roles_are_refused(role_client) -> None:
     async with role_client("agent-dispatcher") as other:
         assert (await other.post("/v1/reviews/runs", json=REVIEW)).status_code == 403
         assert (await other.get("/v1/reviews/spend")).status_code == 403
+        assert (await other.get("/v1/reviews/codebase")).status_code == 403
+        assert (await other.get("/v1/reviews/codebase/infra")).status_code == 403
         assert (
             await other.get(
                 "/v1/reviews/last-reviewed-commit",
@@ -342,6 +489,8 @@ async def test_no_credentials_are_refused(client, monkeypatch) -> None:
             await anonymous.post("/v1/reviews/runs", json=REVIEW)
         ).status_code == 401
         assert (await anonymous.get("/v1/reviews/spend")).status_code == 401
+        assert (await anonymous.get("/v1/reviews/codebase")).status_code == 401
+        assert (await anonymous.get("/v1/reviews/codebase/infra")).status_code == 401
         assert (
             await anonymous.get(
                 "/v1/reviews/last-reviewed-commit",
@@ -350,10 +499,11 @@ async def test_no_credentials_are_refused(client, monkeypatch) -> None:
         ).status_code == 401
 
 
-async def test_the_reviewer_machine_holds_its_role_and_nothing_else() -> None:
+async def test_the_reviewer_machine_records_and_files_its_own_tasks_only() -> None:
     reviewer = identity_registry.declared("reviewer")
     assert reviewer is not None
-    assert reviewer.roles == ("code-reviewer",)
+    assert reviewer.roles == ("code-reviewer", "task-filer")
+    assert reviewer.task_sources == ("codebase-review",)
     assert reviewer.key_env_var == "REVIEWER_API_KEY"
     for machine in identity_registry.MACHINES:
         if machine.name != "reviewer":
