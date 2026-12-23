@@ -13,14 +13,15 @@ model is called here. Only the owner may use it, and only in the task
 channel (``DISCORD_OWNER_USER_ID``, ``DISCORD_TASK_CHANNEL_ID``); anyone
 else is told no, privately, and nothing is filed.
 
-The task's id is minted later, by task-manager-cog, so the answer is
-deferred ("thinking…"), and the reply is edited to name the task when the
-id is reported (``POST /v1/tasks/requests/minted``), through the
-interaction's token, which Discord honours for 15 minutes. The token is a
-credential, so it is never stored: it is held in this process's memory until
-the id comes back or its 15 minutes are up. The API runs one replica; a
-restart in between leaves the reply unedited, and the task is filed all the
-same.
+The task is made later, by task-manager-cog, so the answer is deferred
+("thinking…"), and the reply is edited when the task is reported
+(``POST /v1/tasks/requests/minted``): first to say it was filed, since it has
+no id until it is refined, and then to name it once it has one. The edit goes
+through the interaction's token, which Discord honours for 15 minutes. The
+token is a credential, so it is never stored: it is held in this process's
+memory until the id comes back or its 15 minutes are up. The API runs one
+replica; a restart in between, or a refining that takes longer, leaves the
+reply as it reads, and the task is filed all the same.
 
 ``/song text:<songs>`` logs song sightings from the text, read and recorded
 exactly as ``POST /v1/discovery/sightings/text`` does (``source="discord"``
@@ -192,16 +193,27 @@ def hold_reply(external_id: str, token: str, title: str) -> None:
     _waiting[external_id] = (token, title, now + TOKEN_LIFETIME_SECONDS)
 
 
-def take_reply(external_id: str) -> tuple[str, str] | None:
-    """The waiting reply's token and title, once; None if none or expired."""
-    held = _waiting.pop(external_id, None)
-    if held is None or held[2] <= time.monotonic():
+def take_reply(external_id: str, *, keep: bool = False) -> tuple[str, str] | None:
+    """The waiting reply's token and title; None if none or expired.
+
+    Given once, unless ``keep``: a reply edited before its task has an id
+    waits on to be edited again when it does.
+    """
+    held = _waiting.get(external_id)
+    if held is None:
         return None
-    return held[0], held[1]
+    expired = held[2] <= time.monotonic()
+    if expired or not keep:
+        del _waiting[external_id]
+    return None if expired else (held[0], held[1])
 
 
-def filed_text(task_id: str, title: str) -> str:
-    """What the channel's reply says once the task has its id."""
+def filed_text(task_id: str | None, title: str) -> str:
+    """What the channel's reply says once the task is on the board: its id
+    when it has one, and that the id comes with refining when not."""
+    if task_id is None:
+        filed = f"Filed: {title}" if title else "Filed."
+        return f"{filed}\nIt gets its id once it is refined."
     return f"Filed {task_id} · {title}" if title else f"Filed {task_id}"
 
 
@@ -231,11 +243,15 @@ async def edit_reply(
 
 
 async def announce_filed(
-    settings: Settings, *, token: str, task_id: str, title: str
+    settings: Settings, *, token: str, task_id: str | None, title: str
 ) -> bool:
-    """Edit the deferred reply to name the task. Logs, never raises."""
+    """Edit the deferred reply to say the task is filed, by its id when it has
+    one. Logs, never raises."""
     return await edit_reply(
-        settings, token=token, content=filed_text(task_id, title), about=task_id
+        settings,
+        token=token,
+        content=filed_text(task_id, title),
+        about=task_id or "a task with no id yet",
     )
 
 

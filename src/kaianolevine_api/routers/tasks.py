@@ -17,7 +17,8 @@ key, and the draft as sent. task-manager-cog reports the id it minted
 (``POST /v1/tasks/requests/minted``), and the owner reads the records back
 by task id or external id (``GET /v1/tasks/requests``). A request filed
 from Discord (routers/discord_interactions.py) is recorded the same way, and its reply in
-the channel is edited to name the task once the id is reported.
+the channel is edited to say the task is filed, and to name it once its id is
+reported.
 
 The ``/v1/tasks/refinings`` routes are task-manager-cog's memory between
 sweeps of the board, the month's paid refining, the hand-offs between
@@ -215,9 +216,11 @@ async def update_task_request(
     description=(
         "Written by task-manager-cog once a request's task exists, and again "
         "when a retry finds it already made. Every recorded request for the "
-        "external_id gets the id; sending it twice changes nothing. A request "
-        "filed from Discord has its reply in the channel edited to name the "
-        "task."
+        "external_id gets the id; sending it twice changes nothing. A task "
+        "with no id until it is refined is reported without task_id, and "
+        "again once it has one. A request filed from Discord has its reply in "
+        "the channel edited to say the task is filed, and to name it once it "
+        "has its id."
     ),
 )
 async def record_task_minted(
@@ -227,7 +230,9 @@ async def record_task_minted(
 ) -> Envelope[TaskRequestMintedResult]:
     """Give the key's requests their id; edit any Discord reply waiting on it."""
     updated = await task_requests.mark_minted(session, payload)
-    waiting = discord_interactions.take_reply(payload.external_id)
+    waiting = discord_interactions.take_reply(
+        payload.external_id, keep=payload.task_id is None
+    )
     if waiting is not None:
         token, title = waiting
         await discord_interactions.announce_filed(

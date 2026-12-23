@@ -214,6 +214,27 @@ def test_the_filed_reply_names_the_task() -> None:
     assert interactions.filed_text("UNK-00001", "") == "Filed UNK-00001"
 
 
+def test_the_filed_reply_says_when_the_task_has_no_id_yet() -> None:
+    later = "It gets its id once it is refined."
+    assert interactions.filed_text(None, "Fix it") == f"Filed: Fix it\n{later}"
+    assert interactions.filed_text(None, "") == f"Filed.\n{later}"
+
+
+def test_a_reply_waits_on_until_its_task_has_an_id(monkeypatch) -> None:
+    interactions.hold_reply("discord.1", "tok", "Fix it")
+    for _ in range(2):
+        assert interactions.take_reply("discord.1", keep=True) == ("tok", "Fix it")
+    assert interactions.take_reply("discord.1") == ("tok", "Fix it")
+    assert interactions.take_reply("discord.1", keep=True) is None
+
+    # Kept no longer than Discord honours its token.
+    interactions.hold_reply("discord.2", "tok", "Fix it")
+    late = interactions.time.monotonic() + interactions.TOKEN_LIFETIME_SECONDS
+    monkeypatch.setattr(interactions.time, "monotonic", lambda: late)
+    assert interactions.take_reply("discord.2", keep=True) is None
+    assert "discord.2" not in interactions._waiting
+
+
 # ── /song's reply ───────────────────────────────────────────────────────
 
 
