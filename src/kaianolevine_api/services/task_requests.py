@@ -4,7 +4,8 @@ A task's id says what the task is about, not where it came from, so every
 ``POST /v1/tasks`` request is kept here: who asked, under which source and
 key, and the draft exactly as sent. task-manager-cog reports the id it
 minted once the task exists, and every request for that key gets it, so a
-retried request reads the same as the first. See
+retried request reads the same as the first. A task that has no id until it is
+refined is reported twice: without its id, then with it. See
 ``mini_app_polis.api.contract.tasks`` for the fields.
 
 No credential is kept here: a Discord interaction's token stays in the API's
@@ -77,9 +78,10 @@ async def forget_request(session: AsyncSession, request_id: int) -> None:
 
 
 async def mark_minted(session: AsyncSession, minted: TaskRequestMinted) -> int:
-    """Give every request for the key its task's id. Safe to repeat.
+    """Give every request for the key its task, and its id. Safe to repeat.
 
-    Returns how many requests carry the id now.
+    A report with no id says which task it is and leaves an id already
+    there alone. Returns how many requests it was written to.
     """
     # An UPDATE's result is a CursorResult; execute() is typed as the base
     # Result, which has no rowcount.
@@ -89,9 +91,12 @@ async def mark_minted(session: AsyncSession, minted: TaskRequestMinted) -> int:
             text(
                 """
             UPDATE task_requests
-            SET task_id = :task_id,
+            SET task_id = COALESCE(:task_id, task_id),
                 task_gid = :task_gid,
-                minted_at = COALESCE(minted_at, now())
+                minted_at = CASE
+                  WHEN CAST(:task_id AS TEXT) IS NULL THEN minted_at
+                  ELSE COALESCE(minted_at, now())
+                END
             WHERE external_id = :external_id
             """
             ),

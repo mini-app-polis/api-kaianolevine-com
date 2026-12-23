@@ -163,6 +163,30 @@ async def test_a_minted_id_for_an_unknown_key_updates_nothing(
     assert response.json()["data"] == {"updated": 0}
 
 
+async def test_a_task_with_no_id_yet_gets_it_with_the_second_report(
+    client: httpx.AsyncClient, db_session: AsyncSession, enqueued
+) -> None:
+    await client.post("/v1/tasks", json=MANUAL)
+    made = {k: v for k, v in MINTED.items() if k != "task_id"}
+
+    first = await client.post("/v1/tasks/requests/minted", json=made)
+    assert first.json()["data"] == {"updated": 1}
+    (row,) = await _rows(db_session, MINTED["external_id"])
+    assert (row["task_id"], row["minted_at"]) == (None, None)
+    assert row["task_gid"] == MINTED["task_gid"]
+
+    await client.post("/v1/tasks/requests/minted", json=MINTED)
+    (row,) = await _rows(db_session, MINTED["external_id"])
+    assert row["task_id"] == "DTP-00001"
+    minted_at = row["minted_at"]
+    assert minted_at is not None
+
+    # A retry that tells it without the id, late, takes nothing back.
+    await client.post("/v1/tasks/requests/minted", json=made)
+    (row,) = await _rows(db_session, MINTED["external_id"])
+    assert (row["task_id"], row["minted_at"]) == ("DTP-00001", minted_at)
+
+
 async def test_only_the_minter_may_report_a_minted_id(role_client) -> None:
     async with role_client("task-refiner") as other:
         response = await other.post("/v1/tasks/requests/minted", json=MINTED)
@@ -242,6 +266,26 @@ async def test_the_reply_names_the_task_once_its_id_is_minted(
         "task_id": "UNK-00001",
         "title": "Fix it",
     }
+
+
+async def test_the_reply_says_filed_first_and_names_the_task_when_it_has_an_id(
+    client: httpx.AsyncClient, db_session: AsyncSession, enqueued, discord_settings
+) -> None:
+    await client.post("/v1/discord/interactions", **_signed(_task()))
+    made = {"external_id": "discord.9001", "task_gid": "1"}
+
+    with patch.object(
+        interactions, "announce_filed", AsyncMock(return_value=True)
+    ) as announce:
+        await client.post("/v1/tasks/requests/minted", json=made)
+        named = {**made, "task_id": "DTP-00006"}
+        await client.post("/v1/tasks/requests/minted", json=named)
+        await client.post("/v1/tasks/requests/minted", json=named)
+
+    assert [c.kwargs["task_id"] for c in announce.await_args_list] == [
+        None,
+        "DTP-00006",
+    ]
 
 
 async def test_a_retried_interaction_files_nothing_new(
