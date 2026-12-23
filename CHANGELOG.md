@@ -1,3 +1,9 @@
+# [2.134.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.6...v2.134.0) (2026-12-23)
+
+### Features
+
+* **reviews:** record codebase reviews with their results and their own spend ([945278d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/945278d69c9f8957a9ce1e5d547985bc5716e53c))
+
 ## [2.133.6](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.5...v2.133.6) (2026-12-23)
 
 ### Bug Fixes
