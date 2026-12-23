@@ -109,3 +109,16 @@ def test_every_other_kind_names_its_pull_request() -> None:
     for kind in ("agent", "promote", "command"):
         with pytest.raises(ValidationError, match="names its pull request"):
             ReviewRunCreate.model_validate({**body, "kind": kind})
+
+
+def test_only_the_ecosystem_is_reviewed_without_a_commit() -> None:
+    review = {
+        "repository": "ecosystem",
+        "kind": "codebase",
+        "outcome": "reviewed",
+        "cost_usd": 3,
+        "results": [],
+    }
+    assert ReviewRunCreate.model_validate(review).results == []
+    with pytest.raises(ValidationError, match="last commit"):
+        ReviewRunCreate.model_validate({**review, "repository": "infra"})

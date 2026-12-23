@@ -2429,8 +2429,39 @@ class WcsWikiRevisionDetail(WcsWikiRevisionItem):
 
 # ── Pull request reviews (ecosystem-standards ADR-0019) ─────────────────────
 
-ReviewKind = Literal["agent", "promote", "command", "harvest"]
+ReviewKind = Literal["agent", "promote", "command", "harvest", "codebase"]
 ReviewOutcome = Literal["reviewed", "skipped"]
+
+#: The scope of a codebase review that covers every repository.
+ECOSYSTEM_SCOPE = "ecosystem"
+
+
+class CodebaseResult(BaseModel):
+    """One thing a codebase review found (ecosystem-standards ADR-0021)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["finding", "improvement", "suggestion"] = Field(
+        ...,
+        description=(
+            "finding (wrong or missing) or improvement (could be better), from "
+            "a repository's review; suggestion, from the ecosystem's."
+        ),
+    )
+    lens: str = Field(
+        ..., min_length=1, max_length=60, description="What it was looking for."
+    )
+    title: str = Field(..., min_length=1, max_length=200, description="In a line.")
+    detail: str = Field(
+        ...,
+        min_length=1,
+        max_length=5000,
+        description="Why it matters and what to do about it.",
+    )
+    path: str | None = Field(
+        default=None, max_length=300, description="The file it is in, if one."
+    )
+    line: int | None = Field(default=None, ge=1, description="The line, if one.")
 
 
 class ReviewFindings(BaseModel):
@@ -2444,13 +2475,19 @@ class ReviewFindings(BaseModel):
 
 
 class ReviewRunCreate(BaseModel):
-    """One reviewer run, as it ended: a review, a chat or command run, or a
-    harvest of review threads into candidate coding standards.
+    """One reviewer run, as it ended: a review, a chat or command run, a
+    harvest of review threads into candidate coding standards, or a review of
+    existing code.
 
     A skipped run made no model call: it gives its reason and no cost. A run
     that reviewed reports its cost, and a review of an agent or promote pull
-    request the head commit it covered. A harvest names no pull request;
-    every other kind names one. No review text is recorded.
+    request the head commit it covered. No pull request review's text is
+    recorded.
+
+    A codebase review's ``repository`` is its scope: a repository, with the
+    commit it covered, or ``ecosystem``. It keeps its results, in order, so
+    each is known by its number. It and a harvest name no pull request; every
+    other kind names one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -2465,13 +2502,16 @@ class ReviewRunCreate(BaseModel):
     pull_request: int | None = Field(
         default=None,
         ge=1,
-        description="Pull request number; required for every kind but harvest.",
+        description=(
+            "Pull request number; required for every kind but harvest and codebase."
+        ),
     )
     kind: ReviewKind = Field(
         ...,
         description=(
-            "agent or promote (a review), command (chat or a command), or "
-            "harvest (the coding standards harvest)."
+            "agent or promote (a review), command (chat or a command), "
+            "harvest (the coding standards harvest), or codebase (a review of "
+            "existing code)."
         ),
     )
     outcome: ReviewOutcome = Field(
@@ -2494,14 +2534,25 @@ class ReviewRunCreate(BaseModel):
         pattern=r"^[0-9a-f]{40}$",
         description=(
             "The head commit the review covered (full SHA); required on a "
-            "review of an agent or promote pull request that ran."
+            "review of an agent or promote pull request, or of one "
+            "repository's code, that ran."
         ),
+    )
+    results: list[CodebaseResult] | None = Field(
+        default=None,
+        max_length=200,
+        description="What a codebase review found, in order; no other kind has any.",
     )
 
     @model_validator(mode="after")
     def _consistent(self) -> ReviewRunCreate:
-        if self.kind != "harvest" and self.pull_request is None:
+        if self.kind in ("harvest", "codebase"):
+            if self.kind == "codebase" and self.pull_request is not None:
+                raise ValueError("a codebase review names no pull request")
+        elif self.pull_request is None:
             raise ValueError("a review or command run names its pull request")
+        if self.results is not None and self.kind != "codebase":
+            raise ValueError("only a codebase review keeps its results")
         if self.outcome == "skipped":
             if not (self.reason and self.reason.strip()):
                 raise ValueError("a skipped run gives its reason")
@@ -2509,12 +2560,19 @@ class ReviewRunCreate(BaseModel):
                 raise ValueError("a skipped run made no model call and costs nothing")
             if self.findings.error or self.findings.warn or self.findings.info:
                 raise ValueError("a skipped run posted no findings")
+            if self.results:
+                raise ValueError("a skipped run has no results")
             self.cost_usd = None
         else:
             if self.cost_usd is None:
                 raise ValueError("a run that reviewed reports its cost")
-            if self.kind in ("agent", "promote") and self.last_commit is None:
+            one_commit = self.kind in ("agent", "promote") or (
+                self.kind == "codebase" and self.repository != ECOSYSTEM_SCOPE
+            )
+            if one_commit and self.last_commit is None:
                 raise ValueError("a review reports the last commit it covered")
+            if self.kind == "codebase" and self.results is None:
+                raise ValueError("a codebase review reports its results, even none")
         return self
 
 
@@ -2532,6 +2590,7 @@ class ReviewRunCounts(BaseModel):
     promote: int = Field(..., description="Reviews of promote pull requests.")
     command: int = Field(..., description="Chat and command runs.")
     harvest: int = Field(..., description="Coding standards harvest runs.")
+    codebase: int = Field(..., description="Reviews of existing code.")
 
 
 class ReviewSpend(BaseModel):
@@ -2542,7 +2601,21 @@ class ReviewSpend(BaseModel):
         ...,
         description="Runs that reviewed this month, by kind; skipped runs are not counted.",
     )
-    cost_usd: float = Field(..., description="Summed cost of this month's runs.")
+    cost_usd: float = Field(
+        ..., description="Summed cost of this month's runs, codebase reviews left out."
+    )
+    codebase_cost_usd: float = Field(
+        ..., description="Summed cost of this month's codebase reviews."
+    )
+
+
+class CodebaseReviewed(BaseModel):
+    """When a scope's code was last reviewed."""
+
+    scope: str = Field(..., description="The repository, or ecosystem.")
+    review_id: int = Field(..., description="The review's record.")
+    commit: str | None = Field(..., description="Full SHA covered; null for ecosystem.")
+    reviewed_at: dt.datetime = Field(..., description="When it was recorded.")
 
 
 class LastReviewedCommit(BaseModel):

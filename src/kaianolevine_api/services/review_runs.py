@@ -5,16 +5,22 @@ review of an agent or promote pull request, or a chat or command run, each
 either reviewed or skipped with its reason. It reads the month's spend before
 each run against its monthly cap, and a pull request's last reviewed commit so
 a new push is reviewed only from there. See migration 119.
+
+It also records its reviews of existing code (ecosystem-standards ADR-0021),
+with their results. Their spend is summed apart, against a cap of their own.
+See migration 141.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..schemas import (
+    CodebaseReviewed,
     LastReviewedCommit,
     ReviewFindings,
     ReviewRun,
@@ -25,7 +31,7 @@ from ..schemas import (
 
 _COLUMNS = (
     "id, repository, pull_request, kind, outcome, reason, cost_usd, "
-    "findings_error, findings_warn, findings_info, last_commit, recorded_at"
+    "findings_error, findings_warn, findings_info, last_commit, results, recorded_at"
 )
 
 #: The start of the calendar month, in UTC, as a timestamptz.
@@ -41,6 +47,8 @@ def _run(row: Any) -> ReviewRun:
     )
     if data["cost_usd"] is not None:
         data["cost_usd"] = float(data["cost_usd"])
+    if isinstance(data["results"], str):
+        data["results"] = json.loads(data["results"])
     return ReviewRun.model_validate({**data, "findings": findings})
 
 
@@ -52,10 +60,11 @@ async def record_run(session: AsyncSession, run: ReviewRunCreate) -> ReviewRun:
                 f"""
                 INSERT INTO code_review_runs
                   (repository, pull_request, kind, outcome, reason, cost_usd,
-                   findings_error, findings_warn, findings_info, last_commit)
+                   findings_error, findings_warn, findings_info, last_commit, results)
                 VALUES
                   (:repository, :pull_request, :kind, :outcome, :reason, :cost_usd,
-                   :findings_error, :findings_warn, :findings_info, :last_commit)
+                   :findings_error, :findings_warn, :findings_info, :last_commit,
+                   CAST(:results AS jsonb))
                 RETURNING {_COLUMNS}
                 """
             ),
@@ -70,6 +79,9 @@ async def record_run(session: AsyncSession, run: ReviewRunCreate) -> ReviewRun:
                 "findings_warn": run.findings.warn,
                 "findings_info": run.findings.info,
                 "last_commit": run.last_commit,
+                "results": None
+                if run.results is None
+                else json.dumps([r.model_dump() for r in run.results]),
             },
         )
     ).one()
@@ -81,7 +93,7 @@ async def month_spend(session: AsyncSession) -> ReviewSpend:
     """The calendar month's runs that reviewed, by kind, and their cost (UTC).
 
     Skipped runs are not counted and cost nothing; earlier months are not
-    this month's spend.
+    this month's spend. Codebase reviews are summed apart.
     """
     row = (
         await session.execute(
@@ -92,7 +104,9 @@ async def month_spend(session: AsyncSession) -> ReviewSpend:
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'promote') AS promote,
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'command') AS command,
                        count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'harvest') AS harvest,
-                       coalesce(sum(cost_usd), 0) AS cost_usd
+                       count(*) FILTER (WHERE outcome = 'reviewed' AND kind = 'codebase') AS codebase,
+                       coalesce(sum(cost_usd) FILTER (WHERE kind <> 'codebase'), 0) AS cost_usd,
+                       coalesce(sum(cost_usd) FILTER (WHERE kind = 'codebase'), 0) AS codebase_cost_usd
                 FROM code_review_runs
                 WHERE recorded_at >= {_MONTH_START}
                 """
@@ -106,8 +120,10 @@ async def month_spend(session: AsyncSession) -> ReviewSpend:
             promote=row.promote,
             command=row.command,
             harvest=row.harvest,
+            codebase=row.codebase,
         ),
         cost_usd=float(row.cost_usd),
+        codebase_cost_usd=float(row.codebase_cost_usd),
     )
 
 
@@ -142,3 +158,53 @@ async def last_reviewed_commit(
         commit=row.last_commit if row else None,
         reviewed_at=row.recorded_at if row else None,
     )
+
+
+async def last_codebase_reviews(session: AsyncSession) -> list[CodebaseReviewed]:
+    """Each scope's latest codebase review that ran, the longest ago first."""
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT * FROM (
+                  SELECT DISTINCT ON (repository)
+                         repository, id, last_commit, recorded_at
+                  FROM code_review_runs
+                  WHERE kind = 'codebase' AND outcome = 'reviewed'
+                  ORDER BY repository, recorded_at DESC, id DESC
+                ) latest
+                ORDER BY recorded_at, id
+                """
+            )
+        )
+    ).all()
+    return [
+        CodebaseReviewed(
+            scope=row.repository,
+            review_id=row.id,
+            commit=row.last_commit,
+            reviewed_at=row.recorded_at,
+        )
+        for row in rows
+    ]
+
+
+async def codebase_reviews(
+    session: AsyncSession, scope: str, limit: int
+) -> list[ReviewRun]:
+    """The scope's codebase reviews that ran, newest first, with their results."""
+    rows = (
+        await session.execute(
+            text(
+                f"""
+                SELECT {_COLUMNS} FROM code_review_runs
+                WHERE kind = 'codebase' AND outcome = 'reviewed'
+                  AND repository = :scope
+                ORDER BY recorded_at DESC, id DESC
+                LIMIT :limit
+                """
+            ),
+            {"scope": scope, "limit": limit},
+        )
+    ).all()
+    return [_run(row) for row in rows]
