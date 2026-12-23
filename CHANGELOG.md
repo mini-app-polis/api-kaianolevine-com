@@ -1,3 +1,9 @@
+## [2.133.6](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.5...v2.133.6) (2026-12-23)
+
+### Bug Fixes
+
+* **booking:** show Libby's name as Libby Levine ([4c37f0d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/4c37f0d675dd5722b0563bc2aa80a979a74437e7))
+
 ## [2.133.5](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.4...v2.133.5) (2026-12-23)
 
 ### Bug Fixes
