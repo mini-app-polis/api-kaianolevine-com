@@ -1,3 +1,9 @@
+# [2.135.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.134.2...v2.135.0) (2026-12-23)
+
+### Features
+
+* **tasks:** accept a filed task before it has an id, and say so in Discord ([b1ad734](https://github.com/mini-app-polis/api-kaianolevine-com/commit/b1ad73440ccba142181ef912847c65c684d1d45b))
+
 ## [2.134.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.134.1...v2.134.2) (2026-12-23)
 
 ### Bug Fixes
