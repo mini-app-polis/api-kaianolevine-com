@@ -1,3 +1,9 @@
+## [2.134.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.134.0...v2.134.1) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** require common-python-utils 9.32.0 ([5aee8c2](https://github.com/mini-app-polis/api-kaianolevine-com/commit/5aee8c20eb5316690a887182f3749cb52a55eaa1))
+
 # [2.134.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.133.6...v2.134.0) (2026-12-23)
 
 ### Features
