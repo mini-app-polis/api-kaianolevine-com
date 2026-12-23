@@ -661,6 +661,41 @@ async def test_infra_apply_can_reach_no_other_route(declared_machine) -> None:
     ).status_code == 403
 
 
+# ── the reviewer files its codebase reviews and nothing else ─────────────
+
+CODEBASE_REVIEW = {
+    "source": "codebase-review",
+    "external_id": "codebase-review.watcher-cog.2027-01",
+    "draft": {"title": "Go through watcher-cog's codebase review"},
+}
+
+
+async def test_the_reviewer_files_a_codebase_review(
+    declared_machine, monkeypatch
+) -> None:
+    _settings(monkeypatch)
+    reviewer = declared_machine("reviewer")
+    with patch.object(
+        dispatch, "dispatch_task", AsyncMock(return_value={"message_id": "m-4"})
+    ) as dispatched:
+        response = await reviewer.post("/v1/tasks", json=CODEBASE_REVIEW)
+    assert response.status_code == 202, response.text
+    assert response.json()["data"]["source"] == "codebase-review"
+    dispatched.assert_awaited_once()
+
+
+async def test_the_reviewer_may_not_file_for_another_source(
+    declared_machine, monkeypatch
+) -> None:
+    _settings(monkeypatch)
+    reviewer = declared_machine("reviewer")
+    with patch.object(dispatch, "dispatch_task", AsyncMock()) as dispatched:
+        response = await reviewer.post("/v1/tasks", json=MANUAL)
+    assert response.status_code == 403
+    assert "own sources (codebase-review)" in response.json()["error"]["message"]
+    dispatched.assert_not_awaited()
+
+
 async def test_no_other_machine_may_file_a_manual_task(
     declared_machine, monkeypatch
 ) -> None:
