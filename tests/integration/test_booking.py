@@ -95,7 +95,7 @@ async def test_libby_s_massages_show_only_her(client, youcanbookme) -> None:
         assert response.status_code == 200, response.text
         data = response.json()["data"]
         kind = data["type"]
-        assert kind["person"] == "Libby Wooton"
+        assert kind["person"] == "Libby Levine"
         assert kind["title"] == f"Sports massage: {minutes} minutes"
         assert kind["duration_minutes"] == minutes
         assert kind["refund_notice_hours"] == 24

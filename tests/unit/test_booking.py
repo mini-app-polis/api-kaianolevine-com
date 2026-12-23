@@ -235,7 +235,7 @@ def test_libby_s_massages_are_hers_alone_on_one_page() -> None:
     assert len({k.youcanbookme_appointment_type for k in kinds}) == 3
     assert all(k.youcanbookme_appointment_type for k in kinds)
     assert {k.form.rate for k in kinds} == {"RATE"}
-    assert config.people["libby"].display_name == "Libby Wooton"
+    assert config.people["libby"].display_name == "Libby Levine"
     assert all("Kaiano" not in k.title for k in kinds)
 
 
