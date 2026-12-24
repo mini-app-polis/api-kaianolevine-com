@@ -38,7 +38,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
 from identity.types import Principal
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import require_scope
+from ..auth import require_also, require_scope
 from ..config import Settings, get_settings
 from ..database import get_db_session
 from ..schemas import (
@@ -82,18 +82,6 @@ _INCIDENT_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 IncidentId = Annotated[
     str, Path(pattern=_INCIDENT_ID, description="The incident's id.")
 ]
-
-
-async def _incident_scope(request: Request) -> str:
-    """What starting this incident takes: a report of named secrets, its own
-    scope; anything else, the scope no machine holds."""
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if isinstance(body, dict) and body.get("reported") is not None:
-        return "secrets.rotation-incidents.report"
-    return "secrets.rotations.create"
 
 
 def _incident_not_found(incident_id: str) -> Exception:
@@ -217,7 +205,7 @@ async def request_rotation(
 async def start_rotation_incident(
     payload: RotationIncidentRequest,
     request: Request,
-    principal: Principal = Depends(require_scope(_incident_scope)),
+    principal: Principal = Depends(require_scope("secrets.rotation-incidents.report")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[RotationIncidentAccepted]:
     """Start or resume an incident and put it on the rotator's queue.
@@ -228,6 +216,11 @@ async def start_rotation_incident(
     """
     if payload.reported is not None and payload.reason is not None:
         return await _report(payload.reported, payload.reason, request, session)
+    # Every secret, or an incident queued again: wider than a report, so it
+    # also takes the scope no machine holds.
+    await require_also(
+        principal, "secrets.rotations.create", request=request, session=session
+    )
     named = None
     if payload.incident_id is None:
         incident_id, started_at = await rotation_incidents.start_incident(session)

@@ -832,7 +832,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=44.0.1,<52.0" },
     { name = "fastapi", specifier = ">=0.110,<1.0" },
     { name = "httpx", specifier = ">=0.27,<1.0" },
-    { name = "miniapppolis-common-utils", extras = ["testing"], git = "https://github.com/mini-app-polis/common-python-utils?branch=dev" },
+    { name = "miniapppolis-common-utils", extras = ["testing"], specifier = ">=9.35.0,<10" },
     { name = "miniapppolis-identity", extras = ["store"], specifier = ">=2.2.0,<3" },
     { name = "openai", specifier = ">=1.40,<4.0" },
     { name = "pgvector", specifier = ">=0.3,<1.0" },
@@ -931,12 +931,16 @@ wheels = [
 
 [[package]]
 name = "miniapppolis-common-utils"
-version = "7.9.1"
-source = { git = "https://github.com/mini-app-polis/common-python-utils?branch=dev#952d7a72689bbad16c248a77165b0d2b1e9f8e03" }
+version = "9.35.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4a/8b/0642ed5ec5861ef035a831a2140c8e7a9b26f00ddf389630158574cb9b68/miniapppolis_common_utils-9.35.0.tar.gz", hash = "sha256:0c78a6c91bedab14d4b4ed1cc041c95b68ae7477c06a50633ece36cb1ec143ee", size = 581071, upload-time = "2026-12-24T19:24:22.258Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/39/674279806727cfecb40069e43e21e09ca7887f8a4eb83a97ee47240a6c04/miniapppolis_common_utils-9.35.0-py3-none-any.whl", hash = "sha256:eb3f643789a048f473d479760c6ffc044b4bb7b3aa7f7219cc9c9550b0d6ef8c", size = 297648, upload-time = "2026-12-24T19:24:21.182Z" },
 ]
 
 [package.optional-dependencies]

@@ -390,13 +390,10 @@ async def test_the_reporter_reports_named_secrets_and_nothing_wider(
             {"mode": "compromised"},
             {"mode": "compromised", "reported": None},
             {"mode": "compromised", "incident_id": reported["incident_id"]},
-            ["reported"],
         ):
             response = await reporter.post(START, json=body)
             assert response.status_code == 403, body
             assert "secrets.rotations.create" in response.json()["error"]["message"]
-        no_json = await reporter.post(START, content=b"reported")
-        assert no_json.status_code == 403
         single = await reporter.post(
             "/v1/secrets/rotations", json={**BREVO, "mode": "compromised"}
         )
@@ -420,7 +417,7 @@ async def test_the_new_routes_need_their_scopes(client, role_client, queue) -> N
         assert response.status_code == 403
 
 
-async def test_each_decision_is_audited_under_the_scope_it_took(
+async def test_each_decision_is_audited_under_its_scope(
     client, role_client, db_session, queue
 ) -> None:
     async with role_client("compromise-reporter") as reporter:
@@ -435,6 +432,8 @@ async def test_each_decision_is_audited_under_the_scope_it_took(
         )
     ).all()
     assert [tuple(row) for row in rows] == [
+        ("secrets.rotation-incidents.report", True),
+        # Asking for every secret: the route's own scope, then the wider one.
         ("secrets.rotation-incidents.report", True),
         ("secrets.rotations.create", False),
     ]
