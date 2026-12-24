@@ -96,6 +96,8 @@ async def test_an_incident_is_minted_recorded_and_queued(
         "incident_id",
         "started_at",
         "resumed",
+        "queued",
+        "reported",
     }
     assert data["accepted"] is True
     assert data["message_id"] == "m-9"
@@ -298,6 +300,8 @@ async def test_marking_a_task_sets_task_opened(client, role_client) -> None:
         "handling": "task",
         "task_requested": True,
         "state": "task-opened",
+        "switched_off_at": None,
+        "switched_off_check": None,
     }
     assert repeat.json()["data"] == first.json()["data"]
 
@@ -499,7 +503,13 @@ async def test_no_answer_or_log_carries_more_than_names(
         registered = await _register(rotator, incident_id, [_entry("A_KEY")])
         read = await rotator.get(f"{START}/{incident_id}")
     for body in (registered.json()["data"], read.json()["data"]):
-        assert set(body) == {"incident_id", "started_at", "entries", "outstanding"}
+        assert set(body) == {
+            "incident_id",
+            "started_at",
+            "entries",
+            "outstanding",
+            "reason",
+        }
         for entry in body["entries"]:
             assert set(entry) == {
                 "name",
@@ -508,6 +518,8 @@ async def test_no_answer_or_log_carries_more_than_names(
                 "handling",
                 "task_requested",
                 "state",
+                "switched_off_at",
+                "switched_off_check",
             }
     assert "sk_" not in caplog.text
 

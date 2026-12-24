@@ -325,7 +325,7 @@ async def test_the_rotator_machine_records_rotations_and_asks_for_tasks() -> Non
 # ── the owner's local scripts ─────────────────────────────────────────────
 
 
-def test_the_owner_console_holds_only_its_four_roles() -> None:
+def test_the_owner_console_holds_only_its_five_roles() -> None:
     console = identity_registry.declared("owner-console")
     assert console is not None
     assert console.roles == (
@@ -333,6 +333,7 @@ def test_the_owner_console_holds_only_its_four_roles() -> None:
         "catalog-editor",
         "deejay-trigger",
         "flag-editor",
+        "compromise-reporter",
     )
     assert console.key_env_var == "OWNER_CONSOLE_API_KEY"
     assert console.task_sources == ()

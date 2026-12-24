@@ -429,3 +429,31 @@ def require_scope(scope: str, *, resource_param: str | None = None):
         return principal
 
     return _dependency
+
+
+async def require_also(
+    principal: Principal, scope: str, *, request: Request, session: AsyncSession
+) -> None:
+    """Enforce a second scope on a caller ``require_scope`` let through.
+
+    For a route that can do something wider than its own scope covers when
+    the body asks for it. The route's guard stays the one declared on it; this
+    is called before anything is done, and is decided and audited the same
+    way. Raises the same 403.
+    """
+    roles = await SqlAlchemyPrincipalStore(
+        session, enforcement_point=ENFORCEMENT_POINT
+    ).load_roles()
+    decision = decide(principal, scope, roles)
+    await SqlAlchemyAuditSink(session).emit_audit(
+        new_audit_event(
+            enforcement_point=ENFORCEMENT_POINT,
+            scope=scope,
+            allowed=decision.allowed,
+            reason=decision.reason,
+            principal=principal,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    )
+    if not decision.allowed:
+        raise api_error(403, "forbidden", f"Scope {scope} required")

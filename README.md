@@ -39,7 +39,8 @@ Route groups:
 - `/v1/secrets/rotation-events` — the record of secret rotations: rotator-cog (and the owner's hand-run rotations) write one event per rotation; `latest=true` reads the newest per secret and config. No event carries a secret value
 - `/v1/secrets/changes` — secret names Doppler reported changed, per config, oldest first; the rotator's sweep compares them with the rotation record. Names only
 - `/v1/secrets/rotations` — ask rotator-cog to rotate one secret now (SQS, rotator-jobs.fifo; admin only, production only, with `config` naming the Doppler config)
-- `/v1/secrets/rotation-incidents` — declare an incident: rotate every secret in the rotator's inventory, compromised, under one incident id (admin only, production only; `incident_id` resumes one). The rotator registers its entries (`/{id}/entries`) and marks their tasks (`/{id}/task-requested`); `GET /{id}` shows each secret as rotated, failed, task-opened or outstanding. Names only
+- `/v1/secrets/rotation-incidents` — report leaked secrets by name (`reported` and a `reason`; the owner's `owner-console` key may), or declare an incident over every secret in the rotator's inventory (admin only): each is rotated, compromised, under one incident id. Production only; `incident_id` resumes one (admin only). A secret already reported and not yet rotated keeps its incident, and an incident over named secrets refuses any other entry. The rotator registers its entries (`/{id}/entries`) and marks their tasks (`/{id}/task-requested`); `/{id}/switched-off` records that a secret was switched off at its provider, which never counts as rotated; `GET /{id}` shows each secret as rotated, failed, task-opened or outstanding. Names only
+- `/v1/secrets/compromised` — every secret reported by name and not yet rotated, oldest first, with the reason and whether it is switched off. Names only
 - `/v1/secrets/key-use` — when a machine last proved itself with its previous key, from the audit trail's key slot; rotator-cog retires a previous key once that is a day old
 - `/v1/standards/catalog`, `/v1/standards/versions` — published standards catalog
 - `/v1/github/status` — public repository status board
@@ -411,8 +412,9 @@ Required environment variables:
   (read and record rotation events, for rotator-cog's `rotate.py`) and the
   `catalog-editor` role (edit catalog entries, for a reviewed catalog
   correction the owner runs), the `deejay-trigger` role (ask deejay-cog
-  for a run now) and the `flag-editor` role (`PATCH /v1/flags/{name}`, e.g.
-  an unlisted page's content), and nothing else.
+  for a run now), the `flag-editor` role (`PATCH /v1/flags/{name}`, e.g.
+  an unlisted page's content) and the `compromise-reporter` role (report a
+  leaked secret by name, which rotates that one alone), and nothing else.
 - `CLAUDE_SESSION_API_KEY` — optional; the `claude-session` machine's
   key, used by a Claude session to file manual tasks (`POST /v1/tasks`
   under the `manual` source) and to ask for a sweep of the board now
