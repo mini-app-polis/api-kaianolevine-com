@@ -1,3 +1,13 @@
+# [2.136.0](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.135.1...v2.136.0) (2026-12-24)
+
+### Bug Fixes
+
+* **secrets:** declare the report route's scope and build against the released library ([cd70039](https://github.com/mini-app-polis/api-kaianolevine-com/commit/cd700396c46f3756b894dde01e26974bf47c5501))
+
+### Features
+
+* **secrets:** report named secrets as compromised with the owner's key ([f02122d](https://github.com/mini-app-polis/api-kaianolevine-com/commit/f02122db944529efb4b1b670a767555ebffc55fe))
+
 ## [2.135.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.135.0...v2.135.1) (2026-12-24)
 
 ### Bug Fixes
