@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from mini_app_polis.api.contract import (
+    ReportedEntry,
     RotationIncidentMessage,
     RotationIncidentPayload,
     RotationJobMessage,
@@ -60,21 +61,30 @@ async def dispatch_rotation(request: RotationRequest, *, settings: Settings) -> 
     )
 
 
-def incident_message(incident_id: str) -> dict[str, Any]:
+def incident_message(
+    incident_id: str, reported: list[ReportedEntry] | None = None
+) -> dict[str, Any]:
     """Render one incident as a ``rotation.incident`` queue message."""
     return RotationIncidentMessage(
-        payload=RotationIncidentPayload(incident_id=incident_id)
+        payload=RotationIncidentPayload(incident_id=incident_id, reported=reported)
     ).model_dump(mode="json")
 
 
-async def dispatch_incident(incident_id: str, *, settings: Settings) -> dict:
+async def dispatch_incident(
+    incident_id: str,
+    *,
+    settings: Settings,
+    reported: list[ReportedEntry] | None = None,
+) -> dict:
     """Enqueue one incident for the rotator. Raises DispatchError.
+
+    ``reported`` names the secrets it covers; None is every one.
 
     In the rotator's one message group, as every rotation job, so the jobs
     it expands into keep their order behind it.
     """
     return await job_queue.enqueue(
-        incident_message(incident_id),
+        incident_message(incident_id, reported),
         f"rotation incident {incident_id}",
         cog="rotator",
         label="rotation incident",

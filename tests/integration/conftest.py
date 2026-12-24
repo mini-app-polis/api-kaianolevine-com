@@ -440,6 +440,7 @@ _DEV_ROLES = {
         "secrets.rotation-events.read",
         "secrets.rotation-events.write",
         "secrets.rotations.create",
+        "secrets.rotation-incidents.report",
         "secrets.rotation-incidents.read",
         "secrets.key-use.read",
         "secrets.changes.read",
@@ -458,6 +459,7 @@ _DEV_ROLES = {
     "catalog-lookup": ["catalog.sets.write"],
     "catalog-editor": ["catalog.tracks.write"],
     "flag-editor": ["config.flags.write"],
+    "compromise-reporter": ["secrets.rotation-incidents.report"],
     "music-discoverer": [
         "discovery.sightings.write",
         "discovery.songs.read",

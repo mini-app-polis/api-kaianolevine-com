@@ -97,3 +97,8 @@ fail_under = 89
 # minor is a fleet sweep: bump this everywhere, then re-lock, in commits of
 # their own.
 required-version = ">=0.13.0,<0.14"
+
+# Until common-python-utils releases reported secrets: dev builds against
+# its dev branch. Removed, with the release, before this reaches main.
+[tool.uv.sources]
+miniapppolis-common-utils = { git = "https://github.com/mini-app-polis/common-python-utils", branch = "dev" }

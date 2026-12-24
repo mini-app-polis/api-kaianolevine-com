@@ -11,7 +11,10 @@ a secret value. See ``mini_app_polis.api.contract.secret_rotations``.
 The owner can also declare an incident: a compromised rotation of every
 secret in the rotator's inventory, tracked under one id
 (services/rotation_incidents.py). Starting one takes the same scope as
-asking for one rotation; the rotator registers the incident's entries and
+asking for one rotation. Reporting secrets by name starts an incident over
+those alone, under a scope of its own that the owner's key holds, so one
+leaked secret takes one command; ``GET /v1/secrets/compromised`` lists what
+is reported and not yet rotated. The rotator registers the incident's entries and
 marks their tasks under scopes of its own, and anyone holding the read
 scope can see where each secret stands.
 
@@ -39,9 +42,11 @@ from ..auth import require_scope
 from ..config import Settings, get_settings
 from ..database import get_db_session
 from ..schemas import (
+    CompromisedEntry,
     DopplerWebhookResult,
     Envelope,
     KeyUse,
+    ReportedEntry,
     RotationConfig,
     RotationEvent,
     RotationEventCreate,
@@ -50,6 +55,7 @@ from ..schemas import (
     RotationIncidentEntryStatus,
     RotationIncidentRegistration,
     RotationIncidentRequest,
+    RotationIncidentSwitchedOff,
     RotationIncidentTaskRequested,
     RotationRequest,
     RotationRequestAccepted,
@@ -76,6 +82,18 @@ _INCIDENT_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 IncidentId = Annotated[
     str, Path(pattern=_INCIDENT_ID, description="The incident's id.")
 ]
+
+
+async def _incident_scope(request: Request) -> str:
+    """What starting this incident takes: a report of named secrets, its own
+    scope; anything else, the scope no machine holds."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict) and body.get("reported") is not None:
+        return "secrets.rotation-incidents.report"
+    return "secrets.rotations.create"
 
 
 def _incident_not_found(incident_id: str) -> Exception:
@@ -182,21 +200,24 @@ async def request_rotation(
     "/secrets/rotation-incidents",
     response_model=Envelope[RotationIncidentAccepted],
     status_code=202,
-    summary="Declare a rotation incident: rotate every secret, compromised, now",
+    summary="Report leaked secrets, or declare an incident over every one",
     description=(
         "Mints an incident and queues it for rotator-cog, which rotates every "
         "secret in its inventory in both configs, prd first and tier 0 first, "
         "with no previous value kept, and opens a board task for each secret "
         "a person must rotate. The answer carries the incident id every job, "
         "event and task of it carries. With incident_id, the incident is "
-        "queued again (resumed) and the rotator skips what is done. Only "
+        "queued again (resumed) and the rotator skips what is done. "
+        "With reported and a reason, the incident covers the named secrets "
+        "alone; one already reported and not yet rotated keeps its incident, "
+        "and when all of them are, nothing is queued. Only "
         "production has a rotator queue."
     ),
 )
 async def start_rotation_incident(
     payload: RotationIncidentRequest,
     request: Request,
-    principal: Principal = Depends(require_scope("secrets.rotations.create")),
+    principal: Principal = Depends(require_scope(_incident_scope)),
     session: AsyncSession = Depends(get_db_session),
 ) -> Envelope[RotationIncidentAccepted]:
     """Start or resume an incident and put it on the rotator's queue.
@@ -205,8 +226,9 @@ async def start_rotation_incident(
     register it. A dropped enqueue is a 502 that names the incident, which
     is resumed by asking again with its id.
     """
-    # Known future direction, out of scope here: targeted invalidations, an
-    # incident over a chosen set of secrets rather than every one.
+    if payload.reported is not None and payload.reason is not None:
+        return await _report(payload.reported, payload.reason, request, session)
+    named = None
     if payload.incident_id is None:
         incident_id, started_at = await rotation_incidents.start_incident(session)
         resumed = False
@@ -216,10 +238,11 @@ async def start_rotation_incident(
             started_at = await rotation_incidents.started_at(session, incident_id)
         except rotation_incidents.IncidentNotFound:
             raise _incident_not_found(incident_id) from None
+        named = await rotation_incidents.reported(session, incident_id)
         resumed = True
     try:
         accepted = await rotation_dispatch.dispatch_incident(
-            incident_id, settings=get_settings()
+            incident_id, settings=get_settings(), reported=named
         )
     except rotation_dispatch.DispatchError as exc:
         job_queue.record_drop(request, exc)
@@ -229,11 +252,51 @@ async def start_rotation_incident(
             f"Rotation incident {incident_id} was recorded but not enqueued: "
             f"{exc}. Resume it with its incident_id.",
         ) from exc
+    await rotation_incidents.mark_queued(session, incident_id)
     data = RotationIncidentAccepted(
         message_id=str(accepted.get("message_id") or ""),
         incident_id=incident_id,
         started_at=started_at,
         resumed=resumed,
+    )
+    return success_envelope(data, count=1, total=1)
+
+
+async def _report(
+    entries: list[ReportedEntry],
+    reason: str,
+    request: Request,
+    session: AsyncSession,
+) -> Envelope[RotationIncidentAccepted]:
+    """Record the report, then send the rotator what it has not been sent.
+
+    A dropped enqueue is a 502, and reporting the same secrets again sends
+    the incident that was recorded.
+    """
+    report = await rotation_incidents.report(session, entries, reason)
+    message_id = ""
+    for incident_id in report.to_queue:
+        named = await rotation_incidents.reported(session, incident_id)
+        try:
+            accepted = await rotation_dispatch.dispatch_incident(
+                incident_id, settings=get_settings(), reported=named
+            )
+        except rotation_dispatch.DispatchError as exc:
+            job_queue.record_drop(request, exc)
+            raise api_error(
+                502,
+                "dispatch_failed",
+                f"The report was recorded but not enqueued: {exc}. "
+                "Report the same secrets again to send it.",
+            ) from exc
+        await rotation_incidents.mark_queued(session, incident_id)
+        message_id = str(accepted.get("message_id") or "")
+    data = RotationIncidentAccepted(
+        message_id=message_id,
+        incident_id=report.incident_id,
+        started_at=report.started_at,
+        queued=bool(report.to_queue),
+        reported=report.answers,
     )
     return success_envelope(data, count=1, total=1)
 
@@ -246,8 +309,9 @@ async def start_rotation_incident(
         "The rotator's inventory as it stood when the incident was declared: "
         "each secret in each config, its tier, and whether the rotator "
         "rotates it or a person does from a board task. Registering again "
-        "replaces the list and keeps each entry's task flag. Returns the "
-        "incident as it now stands."
+        "replaces the list and keeps each entry's task flag. An incident "
+        "over named secrets refuses any other entry (409) and registers "
+        "nothing. Returns the incident as it now stands."
     ),
 )
 async def register_rotation_incident(
@@ -263,6 +327,12 @@ async def register_rotation_incident(
         )
     except rotation_incidents.IncidentNotFound:
         raise _incident_not_found(incident_id) from None
+    except rotation_incidents.NotReported as exc:
+        raise api_error(
+            409,
+            "not_reported",
+            f"Rotation incident {incident_id} covers named secrets only: {exc}",
+        ) from None
     return success_envelope(incident, count=1, total=1)
 
 
@@ -296,6 +366,59 @@ async def mark_rotation_incident_task_requested(
             f"in {payload.config}",
         ) from None
     return success_envelope(entry, count=1, total=1)
+
+
+@router.post(
+    "/secrets/rotation-incidents/{incident_id}/switched-off",
+    response_model=Envelope[CompromisedEntry],
+    summary="Record that an incident's secret was switched off at its provider",
+    description=(
+        "refused: the provider was seen to refuse the value. unchecked: a "
+        "person switched it off and nothing proved it. Shown beside the "
+        "secret's state, and never counts as rotated. Marking it again keeps "
+        "when it was first switched off, and a refusal once seen."
+    ),
+)
+async def mark_rotation_incident_switched_off(
+    incident_id: IncidentId,
+    payload: RotationIncidentSwitchedOff,
+    principal: Principal = Depends(require_scope("secrets.rotation-incidents.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[CompromisedEntry]:
+    """Mark one secret of the incident as switched off."""
+    try:
+        entry = await rotation_incidents.mark_switched_off(
+            session, incident_id, payload
+        )
+    except rotation_incidents.IncidentNotFound:
+        raise _incident_not_found(incident_id) from None
+    except rotation_incidents.EntryNotFound:
+        raise api_error(
+            404,
+            "not_found",
+            f"Rotation incident {incident_id} does not cover {payload.name} "
+            f"in {payload.config}",
+        ) from None
+    return success_envelope(entry, count=1, total=1)
+
+
+@router.get(
+    "/secrets/compromised",
+    response_model=Envelope[list[CompromisedEntry]],
+    summary="Reported secrets not yet rotated, oldest report first",
+    description=(
+        "Every secret reported by name, across incidents, until a rotation "
+        "of it is recorded: why it was reported, where it stands, and "
+        "whether it is switched off at its provider. Names only; no value."
+    ),
+)
+async def list_compromised(
+    principal: Principal = Depends(require_scope("secrets.rotation-incidents.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Envelope[list[CompromisedEntry]]:
+    """List what is reported and still to be rotated."""
+    entries = await rotation_incidents.list_compromised(session)
+    return success_envelope(entries, count=len(entries), total=len(entries))
 
 
 @router.get(

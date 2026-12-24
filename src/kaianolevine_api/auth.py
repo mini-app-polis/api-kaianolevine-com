@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from functools import lru_cache
 
 from fastapi import Depends, Header, Request
@@ -359,8 +359,17 @@ async def provision_human(
     return await resolve_principal(subject, session)
 
 
-def require_scope(scope: str, *, resource_param: str | None = None):
+def require_scope(
+    scope: str | Callable[[Request], Awaitable[str]],
+    *,
+    resource_param: str | None = None,
+):
     """Build a FastAPI dependency enforcing one scope.
+
+    A route that does one of two things by what its body asks passes a
+    function that reads the request and names the scope it takes. It is
+    called once, so there is still one decision and one audit event. It must
+    name the wider scope whenever it cannot tell.
 
     Runs the full contract: verify, resolve, authorize, emit audit. The audit
     event is written for allow and deny alike — a trail that records only
@@ -377,6 +386,7 @@ def require_scope(scope: str, *, resource_param: str | None = None):
         session: AsyncSession = Depends(get_db_session),
     ) -> Principal:
         subject = await verify_bearer(authorization, settings)
+        needed = scope if isinstance(scope, str) else await scope(request)
         # Stamped as soon as it is known, and again once resolution improves
         # it, so the notification feed can attribute a *denied* request too:
         # a machine that verified but holds no role is exactly the failure
@@ -404,13 +414,13 @@ def require_scope(scope: str, *, resource_param: str | None = None):
         )
 
         decision = decide(
-            principal, scope, roles, resource=resource, explicit_grants=grants or None
+            principal, needed, roles, resource=resource, explicit_grants=grants or None
         )
 
         await sink.emit_audit(
             new_audit_event(
                 enforcement_point=ENFORCEMENT_POINT,
-                scope=scope,
+                scope=needed,
                 allowed=decision.allowed,
                 reason=decision.reason,
                 principal=principal,
@@ -423,7 +433,7 @@ def require_scope(scope: str, *, resource_param: str | None = None):
         if not decision.allowed:
             # An unknown-but-validly-authenticated caller is a 403, not a 401:
             # the credential was good, the ecosystem simply does not know them.
-            raise api_error(403, "forbidden", f"Scope {scope} required")
+            raise api_error(403, "forbidden", f"Scope {needed} required")
 
         assert principal is not None  # noqa: S101 - guaranteed by decision.allowed
         return principal
