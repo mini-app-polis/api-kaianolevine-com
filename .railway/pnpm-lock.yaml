@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       railway:
-        specifier: 3.22.0
-        version: 3.22.0
+        specifier: 3.26.0
+        version: 3.26.0
 
 packages:
 
@@ -23,10 +23,15 @@ packages:
     resolution: {integrity: sha512-32kz9FecohDiC/tgcViwnRXM7HFBVTPiW7pHO+DikKOI5KjhU/jNULOReXsrFqt2WAYbE9xFXsTffJw6iTO8qw==}
     engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
 
-  railway@3.22.0:
-    resolution: {integrity: sha512-mKZBhtvr68B7lAhuRyP/PSOc1WfYk+I5RPB+4TU0rKsMyRgaQrGcJ0uotycTfzc7UgQrLfpyCeWUGi460HdnQg==}
+  railway@3.26.0:
+    resolution: {integrity: sha512-LWDtwNAtTUtIy8yvMi7TS4bufppUvJ5fD3TTbxRd/mYjCNBfkeIKo9d9EYWwMq+IRIqR+TPCgnGKMBJ0rYAiLA==}
     engines: {node: '>=22'}
     hasBin: true
+    peerDependencies:
+      '@opentelemetry/api': ^1.9.0
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
 
 snapshots:
 
@@ -36,7 +41,7 @@ snapshots:
 
   graphql@16.15.0: {}
 
-  railway@3.22.0:
+  railway@3.26.0:
     dependencies:
       '@graphql-typed-document-node/core': 3.3.0(graphql@16.15.0)
       graphql: 16.15.0
