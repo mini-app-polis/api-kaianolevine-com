@@ -497,8 +497,9 @@ Three-layer observability, aligned with the ecosystem standard:
 - **Structured logs** — emitted via the shared logger from
   `mini_app_polis.logger` (install name `common-python-utils`); consistent
   JSON format and emoji-prefixed lifecycle lines across the ecosystem.
-- **Healthchecks.io** — external uptime probes hit `/health` (public
-  liveness endpoint, no auth, no DB access).
+- **Outside check** — watcher-cog requests `/health` (public liveness
+  endpoint, no auth, no DB access) every minute from AWS, and Healthchecks.io
+  alerts when it stops answering.
 
 ### Pipeline metrics
 
