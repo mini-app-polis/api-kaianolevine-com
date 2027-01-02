@@ -6,7 +6,9 @@ One line is one of:
                            one song, named as Spotify names it
   a Spotify playlist link  https://open.spotify.com/playlist/<id>: every song on it
   a Shazam share           "I used Shazam to discover <title> by <artist>. <link>",
-                           or '"<title>" by <artist>' with Shazam's link
+                           or '"<title>" by <artist>' with Shazam's link, or
+                           Android's "<title> - <artist> <title> by <artist> <link>"
+                           (its share title and text on one line), or either half
   Title - Artist           one song; the last " - " (or en or em dash) splits it,
                            so "Cruel - Piano Acoustic - Snakehips" is the song
                            "Cruel - Piano Acoustic" by Snakehips
@@ -31,6 +33,19 @@ _SHAZAM_DISCOVER = re.compile(
 _SHAZAM_QUOTED = re.compile(
     r"[\"“](?P<title>[^\"”]+)[\"”]\s+by\s+(?P<artist>.+?)"
     r"(?:\s+(?:on|via)\s+Shazam\b.*|\s*[:.]?\s*https?://\S+.*)?$",
+    re.IGNORECASE,
+)
+# Android's share: the title ("Song - Artist") and the text ("Song by Artist"
+# and the link) joined. The repeat is what says where each name ends.
+_SHAZAM_ANDROID = re.compile(
+    r"^(?P<title>.+?)\s+[-–—]\s+(?P<artist>.+?)\s+(?P=title)\s+by\s+(?P=artist)"
+    r"\s+https?://\S+$",
+    re.IGNORECASE,
+)
+# One half of it with the link. The last " by " or dash splits it, so
+# "Stand by Me by Ben E. King" is the song "Stand by Me".
+_SHAZAM_PLAIN = re.compile(
+    r"^(?P<title>.+)\s+(?:by|[-–—])\s+(?P<artist>.+?)\s+https?://\S+$",
     re.IGNORECASE,
 )
 _DASH = re.compile(r"\s+[-–—]\s+")
@@ -61,7 +76,12 @@ def read_line(line: str) -> TextLine | None:
         kind = f"spotify_{spotify.group('kind')}"
         return TextLine(raw, kind, ref=spotify.group("id"), source="spotify")
     if "shazam" in raw.lower():
-        for pattern in (_SHAZAM_DISCOVER, _SHAZAM_QUOTED):
+        for pattern in (
+            _SHAZAM_ANDROID,
+            _SHAZAM_DISCOVER,
+            _SHAZAM_QUOTED,
+            _SHAZAM_PLAIN,
+        ):
             found = pattern.search(raw)
             if found:
                 return TextLine(
