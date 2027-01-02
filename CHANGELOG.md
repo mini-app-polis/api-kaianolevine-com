@@ -1,3 +1,9 @@
+## [2.136.2](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.136.1...v2.136.2) (2027-01-02)
+
+### Bug Fixes
+
+* **discovery:** read Shazam's Android share text ([45f0c17](https://github.com/mini-app-polis/api-kaianolevine-com/commit/45f0c17502f987d4f216fd623e52c4c118fcbae9))
+
 ## [2.136.1](https://github.com/mini-app-polis/api-kaianolevine-com/compare/v2.136.0...v2.136.1) (2026-12-28)
 
 ### Bug Fixes
