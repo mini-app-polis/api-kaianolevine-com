@@ -31,6 +31,26 @@ PLAYLIST = "37i9dQZF1DXcBWIGoYBM5M"
             "Golden Hour",
             "JVKE",
         ),
+        (
+            "La rose éternelle - Faylasuf La rose éternelle by Faylasuf https://www.shazam.com/track/472750848/la-rose-%C3%A9ternelle?referrer=share",
+            "La rose éternelle",
+            "Faylasuf",
+        ),
+        (
+            "Cruel - Piano Acoustic - Snakehips Cruel - Piano Acoustic by Snakehips https://www.shazam.com/track/1",
+            "Cruel - Piano Acoustic",
+            "Snakehips",
+        ),
+        (
+            "Stand by Me by Ben E. King https://www.shazam.com/track/1/stand-by-me",
+            "Stand by Me",
+            "Ben E. King",
+        ),
+        (
+            "Golden Hour - JVKE https://www.shazam.com/track/599418547",
+            "Golden Hour",
+            "JVKE",
+        ),
     ],
 )
 def test_a_line_names_a_song(line: str, title: str, artist: str) -> None:
